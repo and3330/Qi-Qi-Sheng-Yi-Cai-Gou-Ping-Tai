@@ -1,8 +1,8 @@
 ---
 name: ERP access model
-description: How ERP (/erp artifact) authorization works on top of the shared shop session
+description: 商城管理者進入新版 ERP 的權限決策與首次設定界線
 ---
 
-- ERP shares the shop's express-session; no separate login. Effective ERP role = member's erp_role if set, else platform admin ⇒ super_admin, else null (blocked).
-- **Why:** SSO with existing shop accounts was mandated; platform admins must get in without extra setup.
-- **How to apply:** menu permissions are enforced on BOTH sides with identical rules — server middleware resolves per-menu allowed roles (override row wins over defaults; empty roles array = explicit "all ERP roles"; super_admin always passes) and the ERP sidebar/RoleGate uses the same logic. New ERP module endpoints must be gated by the menu-permission resolver for their page path, never by frontend hiding alone. Keep the server menu-defaults map in sync with the ERP nav config.
+- 商城管理者應能沿用商城登入進入新版 ERP；使用者已明確選擇「公司最高權限 owner」，不是平台 super_admin。一般商城會員不因這個銜接取得 ERP 管理權。
+- **Why:** 使用者指出商城登入後進 ERP 被當作登出，並在確認安全範圍後選擇公司層級最高權限。舊版 ERP 的共享 session／自動 super_admin 決策已被此決策取代。
+- **How to apply:** 登入銜接須在後端驗證仍有效的商城管理者身分，保留公司隔離與獨立 ERP 登入。首次使用應引導公司設定，不可為了測試而替使用者建立虛構的第一間公司。

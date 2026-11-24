@@ -117,6 +117,7 @@ import inventoryReportRouter from "./inventory-report";
 import buReportRouter from "./bu-report";
 import clockInLocationsRouter from "./clock-in-locations";
 import signupRouter from "./signup";
+import shopLoginRouter from "./shop-login";
 import { aiCreditGuard } from "../middleware/saas-guard";
 import { projectRequiredGuard } from "../middleware/project-required";
 import accountConfigurationRouter from "./account-configuration";
@@ -129,6 +130,7 @@ const router: IRouter = Router();
 
 // SaaS：公開註冊與帳務
 router.use(signupRouter);
+router.use(shopLoginRouter);
 // AI 端點扣點（每次 AI 呼叫 1 點；豁免租戶不扣）
 router.use(["/ai", "/reimbursement/scan"], aiCreditGuard());
 // 收入與支出單據一律要歸屬專案

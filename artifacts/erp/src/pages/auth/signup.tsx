@@ -9,13 +9,16 @@ import { Loader2, Sparkles } from "lucide-react";
 import { companyCodeValidationMessage, normalizeCompanyCode } from "@/lib/company-code";
 
 export default function SignupPage() {
-  const { user, loading, refresh } = useAuth();
+  const { user, loading, refresh, shopAdmin, needsSetup, authError } = useAuth();
   const [, navigate] = useLocation();
-  const [form, setForm] = useState({ companyName: "", companyCode: "", contactEmail: "", username: "", password: "", password2: "" });
+  const [form, setForm] = useState({ companyName: "", companyCode: "", contactEmail: "" });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => { if (!loading && user) navigate("/"); }, [user, loading, navigate]);
+  useEffect(() => {
+    if (shopAdmin?.email) setForm(f => ({ ...f, contactEmail: f.contactEmail || shopAdmin.email || "" }));
+  }, [shopAdmin]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -25,7 +28,6 @@ export default function SignupPage() {
     setError(null);
     const companyCodeError = companyCodeValidationMessage(form.companyCode);
     if (companyCodeError) { setError(companyCodeError); return; }
-    if (form.password !== form.password2) { setError("兩次密碼不一致"); return; }
     setSubmitting(true);
     try {
       const res = await fetch(`/erp-api/public/signup`, {
@@ -33,7 +35,7 @@ export default function SignupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           companyName: form.companyName, companyCode: normalizeCompanyCode(form.companyCode), contactEmail: form.contactEmail,
-          username: form.username, password: form.password, displayName: form.companyName,
+          displayName: shopAdmin?.name || shopAdmin?.username,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -56,12 +58,20 @@ export default function SignupPage() {
           </div>
           <h1 className="text-2xl font-bold text-center">首次設定 七期生醫 ERP</h1>
           <div className="text-center text-sm text-muted-foreground mt-2">
-            建立公司資料與第一個管理員帳號（只需要做一次）
+            設定公司資料（只需要做一次），沿用商城管理者登入並取得公司最高權限。
           </div>
         </div>
 
         <Card className="border-0 shadow-none bg-transparent md:border md:shadow-sm md:bg-card">
           <CardContent className="p-0 md:p-6">
+            {loading ? <p role="status">正在確認商城管理者身分…</p> : !shopAdmin || !needsSetup ? (
+              <div className="space-y-4">
+                <p role="alert">{authError || "首次設定僅限商城管理者。請先登入商城，再回到 ERP；已建立公司則請直接登入。"}</p>
+                <a href="/sign-in" className="block text-primary underline">前往商城登入</a>
+                <a href="/erp/login" className="block text-primary underline">返回 ERP 登入</a>
+              </div>
+            ) : <>
+            <p className="text-sm text-muted-foreground mb-4">目前商城管理者：{shopAdmin.name || shopAdmin.username}。不需另設 ERP 密碼。</p>
             <form onSubmit={submit} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="companyName">公司名稱</Label>
@@ -87,18 +97,6 @@ export default function SignupPage() {
                 <Label htmlFor="contactEmail">聯絡 Email</Label>
                 <Input id="contactEmail" type="email" value={form.contactEmail} onChange={set("contactEmail")} required className="h-11" />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="username">登入帳號</Label>
-                <Input id="username" value={form.username} onChange={set("username")} required autoComplete="username" placeholder="3-50 字元英數字" className="h-11" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="password">密碼</Label>
-                <Input id="password" type="password" value={form.password} onChange={set("password")} required autoComplete="new-password" placeholder="至少 6 字元" className="h-11" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="password2">確認密碼</Label>
-                <Input id="password2" type="password" value={form.password2} onChange={set("password2")} required autoComplete="new-password" className="h-11" />
-              </div>
               {error && <div className="text-sm text-destructive font-medium p-3 bg-destructive/10 rounded-lg" role="alert">{error}</div>}
               <Button type="submit" className="w-full h-11 text-base mt-2" disabled={submitting}>
                 {submitting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : null}
@@ -108,6 +106,7 @@ export default function SignupPage() {
                 已有帳號？<a href="login" className="text-primary font-medium hover:underline">前往登入</a>
               </div>
             </form>
+            </>}
           </CardContent>
         </Card>
       </div>

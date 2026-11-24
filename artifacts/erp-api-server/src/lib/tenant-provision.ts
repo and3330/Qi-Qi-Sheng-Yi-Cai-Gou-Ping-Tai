@@ -20,6 +20,8 @@ export interface SignupInput {
   username: string;
   password: string;
   displayName: string;
+  shopMemberId?: number;
+  singleCompany?: boolean;
 }
 
 /**
@@ -44,6 +46,11 @@ export async function provisionTenant(input: SignupInput): Promise<{ tenant: Ten
     // The only tenant written below is returned by this transaction's INSERT;
     // neither an authenticated caller's tenant nor an input tenantId is used.
     return await drizzle(ownerClient).transaction(async (tx) => {
+      if (input.singleCompany) {
+        await ownerClient.query("SELECT pg_advisory_xact_lock(71820401)");
+        const existing = await ownerClient.query("SELECT 1 FROM tenants LIMIT 1");
+        if (existing.rows.length) throw Object.assign(new Error("公司已經建立，請重新進入 ERP"), { statusCode: 409 });
+      }
       const [tenant] = await tx.insert(tenantsTable).values({
         companyCode: code,
         name: input.companyName,
@@ -61,6 +68,7 @@ export async function provisionTenant(input: SignupInput): Promise<{ tenant: Ten
         passwordHash,
         displayName: input.displayName || username,
         role: "owner",
+        shopMemberId: input.shopMemberId ?? null,
       }).returning();
 
       // Signup is deliberately profile-independent: unverified input company

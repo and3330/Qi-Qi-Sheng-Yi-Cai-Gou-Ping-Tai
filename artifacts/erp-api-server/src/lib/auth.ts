@@ -8,6 +8,7 @@ import { logger } from "./logger";
 
 declare module "express-session" {
   interface SessionData {
+    shopMemberId?: number;
     user?: { id: number; username: string; displayName: string; role: string; employeeId?: number | null; tenantId?: number; companyCode?: string | null };
   }
 }
