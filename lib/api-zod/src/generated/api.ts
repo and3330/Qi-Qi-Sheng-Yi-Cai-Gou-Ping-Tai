@@ -1008,6 +1008,7 @@ export const RegisterBody = zod.object({
   "name": zod.string().min(1),
   "phone": zod.string().nullish(),
   "email": zod.string().nullish(),
+  "agreedToTerms": zod.boolean().optional().describe('註冊時是否勾選同意服務條款與隱私權政策；有勾選時後端會記下同意時間'),
   "tier": zod.enum(['hospital', 'clinic', 'consumer']).optional().describe('由專屬註冊連結帶入的會員身份（預設 consumer）')
 })
 
@@ -1549,6 +1550,7 @@ export const CreateOrderBody = zod.object({
   "receiverPhone": zod.string().min(1),
   "shippingAddress": zod.string().min(1),
   "note": zod.string().optional(),
+  "agreedToTerms": zod.boolean().optional().describe('結帳時是否勾選同意服務條款與退換貨政策；有勾選時後端會記下同意時間'),
   "clearCart": zod.boolean().optional().describe('下單後是否清空購物車'),
   "pointsToUse": zod.int().min(createOrderBodyPointsToUseMin).optional().describe('點數折抵（1 點 = NT$1）'),
   "items": zod.array(zod.object({
