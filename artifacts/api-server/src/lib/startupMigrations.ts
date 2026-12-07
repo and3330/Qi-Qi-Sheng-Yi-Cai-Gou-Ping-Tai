@@ -24,6 +24,7 @@ const STARTUP_MIGRATIONS = [
   "migrate-ai-credits.mjs",
   "migrate-shop-account.mjs",
   "migrate-order-shipment.mjs",
+  "migrate-terms-consent.mjs",
 ];
 
 function findScriptsDir(): string | null {
