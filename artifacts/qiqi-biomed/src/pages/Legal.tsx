@@ -19,7 +19,7 @@ export default function LegalPage({ slug }: { slug: LegalSlug }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-white pb-16 animate-in fade-in">
-      <div className="sticky top-[var(--sf-header-h,0px)] z-30 flex items-center gap-3 bg-white px-4 py-3 shadow-sm">
+      <div className="flex items-center gap-3 border-b border-gray-100 bg-white px-4 py-3">
         <Button variant="ghost" size="icon" className="-ml-2" aria-label="返回上一頁" onClick={() => window.history.back()}>
           <ArrowLeft size={20} />
         </Button>
