@@ -1,4 +1,6 @@
 import { Phone, Printer, Clock, Mail, MapPin, MessageCircle } from "lucide-react";
+import { Link } from "wouter";
+import { LEGAL_LINKS } from "@/content/legal";
 
 export default function CompanyFooter() {
   return (
@@ -42,7 +44,15 @@ export default function CompanyFooter() {
         </div>
       </div>
 
-      <div className="mt-5 pt-4 border-t border-[hsl(200_30%_88%)] text-center text-[10px] text-gray-400">
+      <nav aria-label="政策與條款" className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-[hsl(200_30%_88%)] pt-4 text-[12px]">
+        {LEGAL_LINKS.map((link) => (
+          <Link key={link.slug} href={link.href} className="text-gray-600 underline-offset-2 hover:text-primary hover:underline" data-testid={`link-footer-${link.slug}`}>
+            {link.label}
+          </Link>
+        ))}
+      </nav>
+
+      <div className="mt-3 text-center text-[11px] text-gray-500">
         © {new Date().getFullYear()} 七期生醫科技股份有限公司 All Rights
         Reserved.
       </div>

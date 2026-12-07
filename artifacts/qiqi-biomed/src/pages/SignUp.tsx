@@ -4,6 +4,7 @@ import { useRegister, getGetMeQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, User, Lock, AlertCircle, Phone, CreditCard } from "lucide-react";
 
@@ -19,6 +20,7 @@ export default function SignUpPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [agreed, setAgreed] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
   const searchParams = new URLSearchParams(window.location.search);
@@ -48,9 +50,14 @@ export default function SignUpPage() {
       return;
     }
     
+    if (!agreed) {
+      setErrorMsg("請先閱讀並勾選同意服務條款與隱私權政策");
+      return;
+    }
+
     setErrorMsg("");
     try {
-      await register({ data: { username, password, name, phone, email: email.trim() || null, tier: tier as any } });
+      await register({ data: { username, password, name, phone, email: email.trim() || null, tier: tier as any, agreedToTerms: true } });
       await queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
       toast(
         tier === "consumer"
@@ -181,6 +188,22 @@ export default function SignUpPage() {
             </p>
           )}
           
+          <div className="flex items-start gap-2.5 pt-1">
+            <Checkbox
+              id="signup-agree"
+              checked={agreed}
+              onCheckedChange={(v) => setAgreed(v === true)}
+              className="mt-0.5"
+              data-testid="checkbox-signup-agree"
+            />
+            <label htmlFor="signup-agree" className="text-sm leading-relaxed text-gray-700">
+              我已閱讀並同意
+              <Link href="/terms" target="_blank" className="mx-0.5 font-medium text-primary underline underline-offset-2">服務條款</Link>
+              與
+              <Link href="/privacy" target="_blank" className="mx-0.5 font-medium text-primary underline underline-offset-2">隱私權政策</Link>
+              。未滿十八歲者需由法定代理人同意。
+            </label>
+          </div>
           <Button 
             type="submit" 
             className="w-full h-12 rounded-xl text-base font-bold mt-4" 

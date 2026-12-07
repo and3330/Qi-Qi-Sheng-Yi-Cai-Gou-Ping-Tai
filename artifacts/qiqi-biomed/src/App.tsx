@@ -30,6 +30,7 @@ const MemberLinktreePage = lazy(() => import("./pages/MemberLinktree"));
 const LinktreePage = lazy(() => import("./pages/Linktree"));
 const AdminLinktreePage = lazy(() => import("./pages/admin/Linktree"));
 const SignUpPage = lazy(() => import("./pages/SignUp"));
+const LegalPage = lazy(() => import("./pages/Legal"));
 import { AdminGuard } from "./pages/admin/AdminGuard";
 const AdminDashboardPage = lazy(() => import("./pages/admin/Dashboard"));
 const AdminMembersPage = lazy(() => import("./pages/admin/Members"));
@@ -207,6 +208,9 @@ function AppRoutes() {
               <Route path="/knowledge/:id" component={ArticlePage} />
               <Route path="/hospitals" component={HospitalsPage} />
               <Route path="/news" component={NewsPage} />
+              <Route path="/privacy">{() => <LegalPage slug="privacy" />}</Route>
+              <Route path="/terms">{() => <LegalPage slug="terms" />}</Route>
+              <Route path="/returns">{() => <LegalPage slug="returns" />}</Route>
 
               <PortalRoute path="/portal" component={PortalDashboard} />
               <PortalRoute path="/portal/orders" component={PortalOrders} />

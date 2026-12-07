@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export default function CheckoutPage() {
   const [, setLocation] = useLocation();
@@ -24,6 +25,7 @@ export default function CheckoutPage() {
   const [receiverPhone, setReceiverPhone] = useState(me?.phone || "");
   const [shippingAddress, setShippingAddress] = useState(me?.shippingAddress || "");
   const [note, setNote] = useState("");
+  const [agreed, setAgreed] = useState(false);
 
   // 會員資料比頁面晚載入時，補帶入預設的收件資料（只帶一次，不蓋掉使用者已經輸入的內容）
   const prefilled = useRef(false);
@@ -66,6 +68,11 @@ export default function CheckoutPage() {
       return;
     }
     
+    if (!agreed) {
+      toast({ title: "請先勾選同意服務條款與退換貨政策", variant: "destructive" });
+      return;
+    }
+
     if (!cart || cart.length === 0) return;
 
     setIsSubmitting(true);
@@ -77,6 +84,7 @@ export default function CheckoutPage() {
           receiverPhone,
           shippingAddress,
           note,
+          agreedToTerms: true,
           clearCart: true,
           pointsToUse: pointsToUse > 0 ? pointsToUse : undefined,
           items: cart.map(item => ({
@@ -153,7 +161,7 @@ export default function CheckoutPage() {
         <section className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
           <h2 className="font-bold text-gray-900 mb-4 flex items-center"><CreditCard size={18} className="mr-2 text-primary" />付款方式</h2>
           <div className="space-y-3">
-            <label className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer ${paymentMethod === 'bank_transfer' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}>
+            <label className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50 ${paymentMethod === 'bank_transfer' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}>
               <div className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center mr-3">
                 {paymentMethod === 'bank_transfer' && <div className="w-3 h-3 bg-primary rounded-full" />}
               </div>
@@ -162,10 +170,10 @@ export default function CheckoutPage() {
                 <div className="font-bold text-sm">銀行匯款</div>
                 <div className="text-xs text-gray-500 mt-0.5">下單後在訂單頁顯示匯款帳號，匯款後回報後五碼</div>
               </div>
-              <input type="radio" className="hidden" checked={paymentMethod === 'bank_transfer'} onChange={() => setPaymentMethod('bank_transfer')} />
+              <input type="radio" name="paymentMethod" className="sr-only" checked={paymentMethod === 'bank_transfer'} onChange={() => setPaymentMethod('bank_transfer')} />
             </label>
             
-            <label className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer ${paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}>
+            <label className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50 ${paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}>
               <div className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center mr-3">
                 {paymentMethod === 'cod' && <div className="w-3 h-3 bg-primary rounded-full" />}
               </div>
@@ -174,7 +182,7 @@ export default function CheckoutPage() {
                 <div className="font-bold text-sm">貨到付款</div>
                 <div className="text-xs text-gray-500 mt-0.5">由物流人員代收現金</div>
               </div>
-              <input type="radio" className="hidden" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} />
+              <input type="radio" name="paymentMethod" className="sr-only" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} />
             </label>
 
             {(() => {
@@ -197,7 +205,7 @@ export default function CheckoutPage() {
               }
               return (
                 <label
-                  className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer ${paymentMethod === 'wallet' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}
+                  className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50 ${paymentMethod === 'wallet' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}
                   data-testid="option-payment-wallet"
                 >
                   <div className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center mr-3">
@@ -215,7 +223,7 @@ export default function CheckoutPage() {
                       </div>
                     )}
                   </div>
-                  <input type="radio" className="hidden" checked={paymentMethod === 'wallet'} onChange={() => setPaymentMethod('wallet')} />
+                  <input type="radio" name="paymentMethod" className="sr-only" checked={paymentMethod === 'wallet'} onChange={() => setPaymentMethod('wallet')} />
                 </label>
               );
             })()}
@@ -274,10 +282,28 @@ export default function CheckoutPage() {
 
       <div className="sticky bottom-nav-offset lg:bottom-0 z-30 w-full bg-white border-t rounded-t-3xl shadow-[0_-8px_20px_rgba(0,0,0,0.08)]">
         <div className="p-4">
+          <div className="mb-3 flex items-start gap-2.5">
+            <Checkbox
+              id="checkout-agree"
+              checked={agreed}
+              onCheckedChange={(v) => setAgreed(v === true)}
+              className="mt-0.5"
+              data-testid="checkbox-checkout-agree"
+            />
+            <label htmlFor="checkout-agree" className="text-sm leading-relaxed text-gray-700">
+              我已閱讀並同意
+              <Link href="/terms" target="_blank" className="mx-0.5 font-medium text-primary underline underline-offset-2">服務條款</Link>
+              、
+              <Link href="/returns" target="_blank" className="mx-0.5 font-medium text-primary underline underline-offset-2">退換貨政策</Link>
+              與
+              <Link href="/privacy" target="_blank" className="mx-0.5 font-medium text-primary underline underline-offset-2">隱私權政策</Link>
+              。
+            </label>
+          </div>
           <Button 
             className="w-full h-12 text-base font-bold rounded-xl"
             onClick={handleSubmit}
-            disabled={isSubmitting || !receiverName || !receiverPhone || !shippingAddress}
+            disabled={isSubmitting || !receiverName || !receiverPhone || !shippingAddress || !agreed}
           >
             {isSubmitting ? "處理中..." : "確認結帳"}
           </Button>

@@ -42,7 +42,7 @@ router.post("/auth/register", authLimiter, async (req, res) => {
     res.status(400).json({ error: "資料格式不正確：帳號需 3-30 字（英數字、_ . -），密碼至少 8 碼" });
     return;
   }
-  const { username, password, name, phone, email, tier } = parsed.data;
+  const { username, password, name, phone, email, tier, agreedToTerms } = parsed.data;
 
   const [existing] = await db
     .select({ id: membersTable.id })
@@ -66,6 +66,7 @@ router.post("/auth/register", authLimiter, async (req, res) => {
       // 身份要管理員審核：先以消費者身份建立，申請的身份記在 requestedTier
       tier: "consumer",
       requestedTier: tier === "hospital" || tier === "clinic" ? tier : null,
+      termsAcceptedAt: agreedToTerms === true ? new Date() : null,
     })
     .returning();
 

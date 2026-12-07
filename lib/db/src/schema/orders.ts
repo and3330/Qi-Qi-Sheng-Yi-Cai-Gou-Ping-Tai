@@ -41,6 +41,8 @@ export const ordersTable = pgTable("orders", {
   // 匯款訂單：會員回報的匯款帳號後五碼與回報時間
   remitLastFive: text("remit_last_five"),
   remitReportedAt: timestamp("remit_reported_at"),
+  // 結帳時勾選同意服務條款與退換貨政策的時間；null = 這個功能上線前的訂單，或不是從結帳頁建立
+  termsAcceptedAt: timestamp("terms_accepted_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [index("idx_orders_member_created").on(t.memberId, t.createdAt)]);
 

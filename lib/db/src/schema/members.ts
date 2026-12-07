@@ -40,6 +40,8 @@ export const membersTable = pgTable("members", {
   erpRole: text("erp_role"),
   // ERP 部門（erp_departments.id，弱關聯）
   erpDepartmentId: integer("erp_department_id"),
+  // 註冊時勾選同意服務條款與隱私權政策的時間；null = 這個功能上線前註冊，或由後台建立
+  termsAcceptedAt: timestamp("terms_accepted_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [index("idx_members_bound_institution").on(t.boundInstitutionId)]);
 

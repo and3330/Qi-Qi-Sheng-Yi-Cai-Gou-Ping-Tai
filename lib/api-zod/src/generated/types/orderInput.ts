@@ -17,6 +17,8 @@ export interface OrderInput {
   /** @minLength 1 */
   shippingAddress: string;
   note?: string;
+  /** 結帳時是否勾選同意服務條款與退換貨政策；有勾選時後端會記下同意時間 */
+  agreedToTerms?: boolean;
   /** 下單後是否清空購物車 */
   clearCart?: boolean;
   /**

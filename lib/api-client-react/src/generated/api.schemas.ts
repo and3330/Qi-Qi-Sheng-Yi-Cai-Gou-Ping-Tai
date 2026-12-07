@@ -384,6 +384,8 @@ export interface RegisterInput {
   phone?: string | null;
   /** @nullable */
   email?: string | null;
+  /** 註冊時是否勾選同意服務條款與隱私權政策；有勾選時後端會記下同意時間 */
+  agreedToTerms?: boolean;
   /** 由專屬註冊連結帶入的會員身份（預設 consumer） */
   tier?: RegisterInputTier;
 }
@@ -950,6 +952,8 @@ export interface OrderInput {
   /** @minLength 1 */
   shippingAddress: string;
   note?: string;
+  /** 結帳時是否勾選同意服務條款與退換貨政策；有勾選時後端會記下同意時間 */
+  agreedToTerms?: boolean;
   /** 下單後是否清空購物車 */
   clearCart?: boolean;
   /**

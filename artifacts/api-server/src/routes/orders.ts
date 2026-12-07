@@ -367,6 +367,7 @@ router.post("/orders", async (req, res) => {
           receiverName: input.receiverName,
           receiverPhone: input.receiverPhone,
           note: input.note ?? null,
+          termsAcceptedAt: input.agreedToTerms === true ? new Date() : null,
         })
         .returning();
 
