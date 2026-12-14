@@ -292,3 +292,10 @@
 html.sf-large-text {
   font-size: 120%;
 }
+
+/* 大字模式在窄手機上：頂部品牌列放不下放大後的字，維持原本大小（1/1.2），內容區照樣放大 */
+@media (max-width: 480px) {
+  html.sf-large-text .sf-header > * {
+    zoom: 0.8333;
+  }
+}
