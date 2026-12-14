@@ -259,6 +259,21 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
       <div className="pb-16 lg:pb-0"><CompanyFooter /></div>
 
+      {/* 右下角的購物車：車裡有東西就出現，點一下直接到購物車（已有自己底部列的頁面不顯示） */}
+      {cartCount > 0 && !/^\/(cart|checkout|quick-order|product\/)/.test(location) && (
+        <Link href="/cart" aria-label={`購物車，${cartCount} 件，點一下去結帳`}
+          className="sf-cart-fab fixed right-4 z-40 flex items-center gap-2 rounded-full bg-[hsl(var(--sf-gold))] py-3 pl-4 pr-5 text-base font-bold text-[hsl(205_60%_14%)] shadow-xl ring-2 ring-white"
+          data-testid="link-cart-fab">
+          <span className="relative">
+            <ShoppingCart size={26} strokeWidth={2.4} aria-hidden />
+            <span key={cartCount} className="sf-cart-fab-count absolute -right-3 -top-3 flex h-6 min-w-6 items-center justify-center rounded-full bg-[hsl(352_72%_48%)] px-1.5 text-sm font-bold text-white">
+              {cartCount > 99 ? "99+" : cartCount}
+            </span>
+          </span>
+          <span>去結帳</span>
+        </Link>
+      )}
+
       <nav aria-label="底部導覽" className="fixed bottom-0 left-0 right-0 z-40 bg-primary pb-safe text-white lg:hidden">
         <div className="flex h-16 items-stretch justify-around">
           {tabs.map((tab) => {

@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
-import { ShoppingBag } from "lucide-react";
+import { Minus, Plus, ShoppingBag, ShoppingCart } from "lucide-react";
 import type { Product, Member } from "@workspace/api-client-react";
-import { useAddCartItem, getGetCartQueryKey } from "@workspace/api-client-react";
+import { useAddCartItem, useGetCart, useRemoveCartItem, useUpdateCartItem, getGetCartQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { formatPrice } from "@/lib/utils";
@@ -48,6 +48,25 @@ export function useStoreAddToCart(isSignedIn: boolean) {
 
 export function ProductCard({ product, me, onAdd }: { product: Product; me?: Member | null; onAdd: (p: Product) => void }) {
   const soldOut = product.stock <= 0;
+  const hasVariants = !!product.variants && product.variants.length > 0;
+  // 一鍵加入（長輩好操作）：點一下就 +1，加入後原地變成加減數量，不用進商品頁
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data: cart } = useGetCart({ query: { enabled: !!me, queryKey: getGetCartQueryKey() } });
+  const line = hasVariants ? undefined : cart?.find((i) => i.product.id === product.id && !i.variant);
+  const inCart = line?.quantity ?? 0;
+  const { mutate: addItem, isPending: adding } = useAddCartItem();
+  const { mutate: updateItem, isPending: updating } = useUpdateCartItem();
+  const { mutate: removeItem, isPending: removing } = useRemoveCartItem();
+  const busy = adding || updating || removing;
+  const refresh = () => qc.invalidateQueries({ queryKey: getGetCartQueryKey() });
+  const failed = () => toast({ title: "沒有改成功", description: "請再點一次，或稍後再試。", variant: "destructive", duration: 3000 });
+  const plus = () => addItem({ data: { productId: product.id, quantity: 1 } }, { onSuccess: refresh, onError: failed });
+  const minus = () => {
+    if (!line) return;
+    if (line.quantity <= 1) removeItem({ id: line.id }, { onSuccess: refresh, onError: failed });
+    else updateItem({ id: line.id, data: { quantity: line.quantity - 1 } }, { onSuccess: refresh, onError: failed });
+  };
   return (
     <article className="group flex flex-col" data-testid={`card-product-${product.id}`}>
       <Link
@@ -85,15 +104,32 @@ export function ProductCard({ product, me, onAdd }: { product: Product; me?: Mem
           {formatPrice(tierPrice(product, me))}
         </span>
       </div>
-      <button
-        type="button"
-        onClick={() => onAdd(product)}
-        disabled={soldOut}
-        className="mt-2 self-start text-sm font-bold text-[hsl(var(--sf-deep))] underline underline-offset-4 decoration-2 hover:text-primary disabled:text-muted-foreground disabled:no-underline"
-        data-testid={`button-add-cart-${product.id}`}
-      >
-        {soldOut ? "暫無庫存" : "加入購物車"}
-      </button>
+      {inCart > 0 ? (
+        <div className="mt-3">
+          <div className="flex h-12 items-stretch overflow-hidden rounded-lg border-2 border-primary bg-white" role="group" aria-label={`${product.name} 數量`}>
+            <button type="button" onClick={minus} disabled={busy} aria-label="減少一件"
+              className="flex w-12 shrink-0 items-center justify-center bg-primary/10 text-primary disabled:opacity-50" data-testid={`button-card-minus-${product.id}`}>
+              <Minus size={22} strokeWidth={2.6} />
+            </button>
+            <span className="flex flex-1 items-center justify-center text-lg font-bold text-foreground" aria-live="polite" data-testid={`text-card-qty-${product.id}`}>{inCart}</span>
+            <button type="button" onClick={plus} disabled={busy || inCart >= product.stock} aria-label="增加一件"
+              className="flex w-12 shrink-0 items-center justify-center bg-primary text-white disabled:opacity-50" data-testid={`button-card-plus-${product.id}`}>
+              <Plus size={22} strokeWidth={2.6} />
+            </button>
+          </div>
+          <p className="mt-1 text-center text-sm font-bold text-primary">已放進購物車</p>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onAdd(product)}
+          disabled={soldOut || busy}
+          className="mt-3 flex h-12 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-2 text-base font-bold text-white active:scale-[0.98] disabled:bg-muted disabled:text-muted-foreground"
+          data-testid={`button-add-cart-${product.id}`}
+        >
+          {soldOut ? "暫無庫存" : hasVariants ? "選擇規格" : <><ShoppingCart size={20} aria-hidden />加入購物車</>}
+        </button>
+      )}
     </article>
   );
 }
