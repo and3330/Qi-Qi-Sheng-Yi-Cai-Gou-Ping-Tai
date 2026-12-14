@@ -292,3 +292,29 @@
 html.sf-large-text {
   font-size: 120%;
 }
+
+/* 大字模式在窄手機上：頂部品牌列放不下放大後的字，維持原本大小（1/1.2），內容區照樣放大 */
+@media (max-width: 480px) {
+  html.sf-large-text .sf-header > * {
+    zoom: 0.8333;
+  }
+}
+
+/* 右下角購物車按鈕：手機上浮在底部導覽上方；數量一變就跳一下提醒 */
+.sf-cart-fab {
+  bottom: calc(4rem + env(safe-area-inset-bottom, 0px) + 0.75rem);
+}
+@media (min-width: 1024px) {
+  .sf-cart-fab { bottom: 1.5rem; }
+}
+@keyframes sf-cart-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+.sf-cart-fab-count {
+  animation: sf-cart-pop 0.35s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-cart-fab-count { animation: none; }
+}

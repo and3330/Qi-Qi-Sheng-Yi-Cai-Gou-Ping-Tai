@@ -98,12 +98,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
     <div className="storefront flex min-h-[100dvh] flex-col overflow-x-clip">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[60] focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:text-primary">跳至主要內容</a>
 
-      <header ref={headerRef} className="sf-band sticky top-0 z-40 text-white">
+      <header ref={headerRef} className="sf-band sf-header sticky top-0 z-40 text-white">
         <div className="bg-[hsl(var(--sf-deep))] px-4 py-1.5 text-center text-xs font-medium tracking-wide">
           {isSignedIn ? (
             <span>歡迎回來，{me?.name}　訂購／客服專線 0800-789-188</span>
           ) : (
-            <span>醫院・診所・藥局・消費者會員分級採購　<Link href="/sign-up" className="underline underline-offset-2">立即註冊</Link></span>
+            <span>醫院・診所・藥局・消費者會員分級採購　<Link href="/sign-up" className="whitespace-nowrap underline underline-offset-2">立即註冊</Link></span>
           )}
         </div>
 
@@ -118,12 +118,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <Menu size={26} />
           </button>
           <Link href="/" className="flex items-center gap-2.5" data-testid="link-home-logo">
-            <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white">
               <img src="/images/brand/logo-mark.png" alt="" className="h-full w-full object-cover" />
             </span>
             <span className="leading-tight">
-              <span className="block text-lg font-bold tracking-wider">七期生醫</span>
-              <span className="block text-[11px] tracking-[0.2em] text-white/80">醫療採購平台</span>
+              <span className="block whitespace-nowrap text-lg font-bold tracking-wider">七期生醫</span>
+              <span className="block whitespace-nowrap text-[11px] tracking-[0.2em] text-white/80">醫療採購平台</span>
             </span>
           </Link>
 
@@ -156,7 +156,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <Link href={isSignedIn ? "/member" : "/sign-in"} className="hidden items-center gap-1.5 rounded px-2 py-2 text-sm lg:flex" data-testid="link-header-account">
               <User size={20} />{isSignedIn ? "會員中心" : "登入"}
             </Link>
-            <Link href={isSignedIn ? "/points" : "/sign-up"} className="sf-gold-btn ml-1 flex items-center gap-1.5 rounded-full py-1.5 pl-4 pr-1.5 text-sm font-bold shadow-sm" data-testid="link-member-cta">
+            <Link href={isSignedIn ? "/points" : "/sign-up"} className="sf-gold-btn ml-1 flex shrink-0 items-center whitespace-nowrap gap-1.5 rounded-full py-1.5 pl-4 pr-1.5 text-sm font-bold shadow-sm" data-testid="link-member-cta">
               {isSignedIn ? "會員點數" : "加入會員"}
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[hsl(var(--sf-deep))] text-white"><ArrowRight size={14} /></span>
             </Link>
@@ -258,6 +258,21 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </main>
 
       <div className="pb-16 lg:pb-0"><CompanyFooter /></div>
+
+      {/* 右下角的購物車：車裡有東西就出現，點一下直接到購物車（已有自己底部列的頁面不顯示） */}
+      {cartCount > 0 && !/^\/(cart|checkout|quick-order|product\/)/.test(location) && (
+        <Link href="/cart" aria-label={`購物車，${cartCount} 件，點一下去結帳`}
+          className="sf-cart-fab fixed right-4 z-40 flex items-center gap-2 rounded-full bg-[hsl(var(--sf-gold))] py-3 pl-4 pr-5 text-base font-bold text-[hsl(205_60%_14%)] shadow-xl ring-2 ring-white"
+          data-testid="link-cart-fab">
+          <span className="relative">
+            <ShoppingCart size={26} strokeWidth={2.4} aria-hidden />
+            <span key={cartCount} className="sf-cart-fab-count absolute -right-3 -top-3 flex h-6 min-w-6 items-center justify-center rounded-full bg-[hsl(352_72%_48%)] px-1.5 text-sm font-bold text-white">
+              {cartCount > 99 ? "99+" : cartCount}
+            </span>
+          </span>
+          <span>去結帳</span>
+        </Link>
+      )}
 
       <nav aria-label="底部導覽" className="fixed bottom-0 left-0 right-0 z-40 bg-primary pb-safe text-white lg:hidden">
         <div className="flex h-16 items-stretch justify-around">
