@@ -109,7 +109,7 @@ export default function QuickOrderPage() {
       </div>
 
       <div className="flex-1 bg-white">
-        <div className="flex bg-gray-50 border-b p-3 text-xs font-medium text-gray-500 sticky top-[calc(var(--sf-header-h,0px)+108px)] z-30">
+        <div className="flex bg-gray-50 border-b p-3 text-sm font-medium text-gray-500 sticky top-[calc(var(--sf-header-h,0px)+6.75rem)] z-30">
           <div className="flex items-center pl-1 pr-3">
             <Checkbox checked={isAllSelected} onCheckedChange={toggleAll} />
           </div>
@@ -132,29 +132,29 @@ export default function QuickOrderPage() {
                   <Checkbox checked={selected.has(product.id)} onCheckedChange={() => toggleSelect(product.id)} />
                 </div>
                 <div className="flex-1 min-w-0 pr-2">
-                  <div className="text-primary font-bold text-xs">{product.code}</div>
-                  <div className="text-sm font-medium text-gray-900 line-clamp-1">{product.name}</div>
+                  <div className="text-primary font-bold text-sm">{product.code}</div>
+                  <div className="text-base font-medium text-gray-900 line-clamp-2">{product.name}</div>
                 </div>
                 <div className="w-20 text-right font-bold text-gray-900 pr-3">
                   {formatPrice(getPrice(product)).replace('NT$', '$')}
                 </div>
-                <div className="w-24 flex items-center border rounded border-gray-200 bg-white h-8 overflow-hidden">
+                <div className="w-28 shrink-0 flex items-center border rounded border-gray-200 bg-white h-11 overflow-hidden">
                   <button 
-                    className="flex-1 flex justify-center items-center h-full text-gray-500 disabled:opacity-30 bg-gray-50 hover:bg-gray-100"
+                    className="flex-1 flex justify-center items-center h-full text-gray-700 disabled:opacity-30 bg-gray-50 hover:bg-gray-100"
                     onClick={() => updateQuantity(product.id, -1, product.stock)}
                     disabled={product.stock <= 0}
                   >
-                    <Minus size={12} />
+                    <Minus size={18} />
                   </button>
-                  <div className="w-8 text-center text-sm font-medium">
+                  <div className="w-8 text-center text-base font-bold">
                     {quantities[product.id] || 1}
                   </div>
                   <button 
-                    className="flex-1 flex justify-center items-center h-full text-gray-500 disabled:opacity-30 bg-gray-50 hover:bg-gray-100"
+                    className="flex-1 flex justify-center items-center h-full text-gray-700 disabled:opacity-30 bg-gray-50 hover:bg-gray-100"
                     onClick={() => updateQuantity(product.id, 1, product.stock)}
                     disabled={product.stock <= 0}
                   >
-                    <Plus size={12} />
+                    <Plus size={18} />
                   </button>
                 </div>
               </div>

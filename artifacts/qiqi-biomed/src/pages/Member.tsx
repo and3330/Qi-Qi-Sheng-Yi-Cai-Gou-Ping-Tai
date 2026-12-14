@@ -1,6 +1,7 @@
 import CompanyFooter from '@/components/CompanyFooter';
 import { ChangePasswordDialog } from '@/components/ChangePasswordDialog';
 import { useState } from "react";
+import { setLargeText, useLargeText } from "@/lib/large-text";
 import { Link, useLocation } from "wouter";
 import { useGetMe, useUpdateMe, useListInstitutions, useLogout, getGetMeQueryKey, useGetWallet } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -180,6 +181,7 @@ function EditProfileDialog({ me }: { me: any }) {
 }
 
 export default function MemberPage() {
+  const largeText = useLargeText();
   const { data: me, isLoading } = useGetMe();
   const { mutateAsync: logout } = useLogout();
   const queryClient = useQueryClient();
@@ -319,6 +321,15 @@ export default function MemberPage() {
             <span className="font-bold text-gray-800 flex-1">常見問題</span>
             <span className="text-gray-300">›</span>
           </Link>
+          <button type="button" onClick={() => setLargeText(!largeText)} aria-pressed={largeText}
+            className="flex w-full items-center p-4 text-left hover:bg-slate-50 transition-colors" data-testid="button-large-text">
+            <div className="w-8 h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mr-3 font-bold" aria-hidden>字</div>
+            <span className="flex-1">
+              <span className="block font-bold text-gray-800">大字模式</span>
+              <span className="block text-sm text-gray-600">把商城的字和按鈕放大，適合長輩使用</span>
+            </span>
+            <span className={`rounded-full px-3 py-1 text-sm font-bold ${largeText ? "bg-primary text-white" : "bg-gray-100 text-gray-700"}`}>{largeText ? "已開啟" : "已關閉"}</span>
+          </button>
           <ChangePasswordDialog />
         </div>
 

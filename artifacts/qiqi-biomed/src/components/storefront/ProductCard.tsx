@@ -55,7 +55,7 @@ export function ProductCard({ product, me, onAdd }: { product: Product; me?: Mem
         className="relative block overflow-hidden rounded-lg border-2 border-primary/80 bg-white focus-visible:outline-offset-4"
         data-testid={`link-product-${product.id}`}
       >
-        <div className="flex items-center justify-between bg-primary px-2.5 py-1 text-[10px] font-medium tracking-wider text-white">
+        <div className="flex items-center justify-between bg-primary px-2.5 py-1 text-sm font-medium tracking-wider text-white">
           <span>七期生醫</span>
           <span className="opacity-80">{product.code}</span>
         </div>
@@ -67,20 +67,20 @@ export function ProductCard({ product, me, onAdd }: { product: Product; me?: Mem
           )}
         </div>
         {(product.isHot || product.isNew) && (
-          <div className={`py-1.5 text-center text-xs font-bold text-white ${product.isHot ? "bg-[hsl(352_72%_48%)]" : "bg-[hsl(196_82%_32%)]"}`}>
+          <div className={`py-1.5 text-center text-sm font-bold text-white ${product.isHot ? "bg-[hsl(352_72%_48%)]" : "bg-[hsl(196_82%_32%)]"}`}>
             {product.isHot ? "熱銷商品" : "新品上架"}
           </div>
         )}
         {soldOut && (
-          <span className="absolute right-2 top-8 rounded bg-foreground/80 px-2 py-0.5 text-[10px] font-bold text-white">暫無庫存</span>
+          <span className="absolute right-2 top-8 rounded bg-foreground/80 px-2 py-0.5 text-sm font-bold text-white">暫無庫存</span>
         )}
       </Link>
       <Link href={`/product/${product.id}`} className="mt-3 text-[15px] font-bold leading-snug text-foreground line-clamp-2 hover:text-primary">
         {product.name}
       </Link>
-      {product.spec && <p className="mt-1 text-xs text-muted-foreground line-clamp-1">{product.spec}</p>}
+      {product.spec && <p className="mt-1 text-sm text-muted-foreground line-clamp-1">{product.spec}</p>}
       <div className="mt-2 flex items-baseline gap-2">
-        <span className="text-[11px] text-muted-foreground">{tierLabel(me)}</span>
+        <span className="text-sm text-muted-foreground">{tierLabel(me)}</span>
         <span className="text-base font-bold text-[hsl(196_82%_34%)]" data-testid={`text-price-${product.id}`}>
           {formatPrice(tierPrice(product, me))}
         </span>

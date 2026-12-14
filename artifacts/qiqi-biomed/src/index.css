@@ -287,3 +287,8 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* 大字模式（長輩用）：前台字級整體放大約兩成，用 rem 的間距與按鈕跟著放大 */
+html.sf-large-text {
+  font-size: 120%;
+}

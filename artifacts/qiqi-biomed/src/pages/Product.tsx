@@ -154,23 +154,23 @@ export default function ProductPage() {
       <div className="p-4 bg-white mt-2 rounded-t-3xl -mt-6 relative z-10 shadow-[0_-8px_16px_-4px_rgba(0,0,0,0.05)]">
         <div className="flex justify-between items-start mb-2">
           <div>
-            <div className="text-xs text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-sm inline-block mb-2">
+            <div className="text-sm text-primary font-bold bg-primary/10 px-2 py-0.5 rounded-sm inline-block mb-2">
               {product.category}
             </div>
             <h1 className="text-xl font-bold text-gray-900 leading-tight">{product.name}</h1>
-            <p className="text-xs text-gray-400 mt-1">商品編號: {product.code}</p>
+            <p className="text-sm text-gray-500 mt-1">商品編號: {product.code}</p>
           </div>
         </div>
 
         <div className="my-4 p-4 rounded-xl bg-gray-50 border border-gray-100 flex items-end justify-between">
           <div>
-            <p className="text-xs text-gray-500 mb-1">
+            <p className="text-sm text-gray-500 mb-1">
               {me?.tier === 'hospital' ? '醫院專屬價' : me?.tier === 'clinic' ? '合作價' : '一般售價'}
             </p>
             <p className="text-2xl font-bold text-primary">{formatPrice(currentPrice)}</p>
           </div>
           <div className="text-right">
-            <p className="text-xs text-gray-400 mb-0.5">庫存狀態</p>
+            <p className="text-sm text-gray-500 mb-0.5">庫存狀態</p>
             <p className={classNames("text-sm font-bold", activeStock > 10 ? "text-green-600" : activeStock > 0 ? "text-orange-500" : "text-destructive")}>
               {activeStock > 10 ? "庫存充足" : activeStock > 0 ? `倒數 ${activeStock} 件` : "售完補貨中"}
             </p>
@@ -206,7 +206,7 @@ export default function ProductPage() {
 
         {/* Tier Price Preview */}
         {!me && (
-          <div className="mb-4 text-xs text-gray-500 bg-orange-50 p-3 rounded-lg border border-orange-100 flex items-center justify-between">
+          <div className="mb-4 text-sm text-gray-500 bg-orange-50 p-3 rounded-lg border border-orange-100 flex items-center justify-between">
             <span>登入後可查看醫療院所專屬合約價</span>
             <Link href="/sign-in" className="text-orange-600 font-bold hover:underline">登入</Link>
           </div>
@@ -214,7 +214,7 @@ export default function ProductPage() {
 
         <div className="space-y-4 pt-4 border-t border-gray-100">
           <h3 className="font-bold text-gray-900">商品說明</h3>
-          <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
+          <p className="text-base text-gray-700 leading-relaxed whitespace-pre-wrap">
             {product.description || "暫無詳細說明"}
           </p>
           {product.spec && (
@@ -230,17 +230,17 @@ export default function ProductPage() {
         <div className="flex items-center gap-3">
           <div className="flex items-center border rounded-lg overflow-hidden h-12 bg-gray-50">
             <button 
-              className="w-10 h-full flex items-center justify-center text-gray-500 disabled:opacity-50"
+              className="w-11 h-full flex items-center justify-center text-gray-700 disabled:opacity-50"
               onClick={() => setQuantity(q => Math.max(1, q - 1))}
               disabled={quantity <= 1}
             >
               <Minus size={16} />
             </button>
-            <div className="w-10 h-full flex items-center justify-center font-bold text-sm bg-white">
+            <div className="w-10 h-full flex items-center justify-center font-bold text-base bg-white">
               {quantity}
             </div>
             <button 
-              className="w-10 h-full flex items-center justify-center text-gray-500 disabled:opacity-50"
+              className="w-11 h-full flex items-center justify-center text-gray-700 disabled:opacity-50"
               onClick={() => setQuantity(q => Math.min(activeStock, q + 1))}
               disabled={quantity >= activeStock}
             >
