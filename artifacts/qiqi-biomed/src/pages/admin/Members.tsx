@@ -8,6 +8,7 @@ import {
   useGetMe,
   getGetMeQueryKey,
   type AdminMember,
+  type AdminMemberUpdate,
   type ListAdminMembersParams,
 } from "@workspace/api-client-react";
 import { Search, ShieldCheck, Ban, CheckCircle2, Pencil, Plus } from "lucide-react";
@@ -89,6 +90,8 @@ export default function AdminMembersPage() {
   const [tierFilter, setTierFilter] = useState("all");
   const [edit, setEdit] = useState<EditState | null>(null);
   const [create, setCreate] = useState<CreateState | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const canEdit = me?.role === "admin";
 
   const params = useMemo(() => {
     const p: ListAdminMembersParams = {};
@@ -114,9 +117,15 @@ export default function AdminMembersPage() {
         setEdit(null);
       },
       onError: (err: any) => {
+        const message = err?.status === 403
+          ? "只有系統管理員可以修改會員資料，請使用管理員帳號登入。"
+          : err?.status === 401
+            ? "登入已失效，請重新登入後再儲存。"
+            : err?.data?.error ?? "儲存失敗，請確認網路連線後再試。";
+        setEditError(message);
         toast({
           title: "更新失敗",
-          description: err?.data?.error ?? "請稍後再試",
+          description: message,
           variant: "destructive",
         });
       },
@@ -144,10 +153,13 @@ export default function AdminMembersPage() {
   });
 
   const quickUpdate = (member: AdminMember, data: Record<string, unknown>) => {
+    if (!canEdit) return;
     updateMutation.mutate({ id: member.id, data });
   };
 
-  const openEdit = (m: AdminMember) =>
+  const openEdit = (m: AdminMember) => {
+    if (!canEdit) return;
+    setEditError(null);
     setEdit({
       member: m,
       username: m.username,
@@ -160,27 +172,40 @@ export default function AdminMembersPage() {
       isActive: m.isActive,
       institutionVerified: m.institutionVerified ?? false,
     });
+  };
 
   const submitEdit = () => {
-    if (!edit) return;
+    if (!edit || !canEdit || updateMutation.isPending) return;
+    setEditError(null);
+    const username = edit.username.trim();
+    const name = edit.name.trim();
+    if (username !== edit.member.username && !/^[A-Za-z0-9_.-]{3,30}$/.test(username)) {
+      setEditError("登入帳號需為 3–30 碼英數字，可使用底線、句點及連字號。"); return;
+    }
+    if (edit.password && (edit.password.length < 8 || edit.password.length > 128)) {
+      setEditError("新密碼需為 8–128 碼；不修改密碼請留空。"); return;
+    }
+    if (!name) { setEditError("請填寫姓名，不能只輸入空白。"); return; }
+    const data: AdminMemberUpdate = {};
+    if (username !== edit.member.username) data.username = username;
+    if (edit.password) data.password = edit.password;
+    if (name !== edit.member.name) data.name = name;
+    if ((edit.email.trim() || null) !== (edit.member.email || null)) data.email = edit.email.trim() || null;
+    if ((edit.phone.trim() || null) !== (edit.member.phone || null)) data.phone = edit.phone.trim() || null;
+    if (edit.tier !== edit.member.tier) data.tier = edit.tier as AdminMemberUpdate["tier"];
+    if (edit.role !== edit.member.role) data.role = edit.role as AdminMemberUpdate["role"];
+    if (edit.isActive !== edit.member.isActive) data.isActive = edit.isActive;
+    if (edit.institutionVerified !== (edit.member.institutionVerified ?? false)) data.institutionVerified = edit.institutionVerified;
+    if (!Object.keys(data).length) { setEditError("尚未修改任何資料。"); return; }
     updateMutation.mutate({
       id: edit.member.id,
-      data: {
-        username: edit.username.trim(),
-        ...(edit.password ? { password: edit.password } : {}),
-        name: edit.name.trim() || edit.member.name,
-        email: edit.email.trim() || null,
-        phone: edit.phone.trim() || null,
-        tier: edit.tier as any,
-        role: edit.role as any,
-        isActive: edit.isActive,
-        institutionVerified: edit.institutionVerified,
-      },
+      data,
     });
   };
 
   return (
     <AdminLayout title="使用者管理">
+      {me && !canEdit && <p className="mb-4 text-sm text-muted-foreground" role="status">目前為唯讀檢視。修改會員資料需使用系統管理員帳號。</p>}
       {/* Filters */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <form
@@ -285,7 +310,7 @@ export default function AdminMembersPage() {
                               <Button
                                 size="sm"
                                 className="h-6 px-2 text-xs"
-                                disabled={updateMutation.isPending}
+                                disabled={!canEdit || updateMutation.isPending}
                                 onClick={() => quickUpdate(m, { tier: (m as any).requestedTier } as any)}
                                 data-testid={`button-approve-tier-${m.id}`}
                               >
@@ -295,7 +320,7 @@ export default function AdminMembersPage() {
                                 size="sm"
                                 variant="outline"
                                 className="h-6 px-2 text-xs"
-                                disabled={updateMutation.isPending}
+                                disabled={!canEdit || updateMutation.isPending}
                                 onClick={() => quickUpdate(m, { requestedTier: null } as any)}
                                 data-testid={`button-reject-tier-${m.id}`}
                               >
@@ -356,6 +381,7 @@ export default function AdminMembersPage() {
                             variant="outline"
                             onClick={() => openEdit(m)}
                             data-testid={`button-edit-member-${m.id}`}
+                            disabled={!canEdit}
                           >
                             <Pencil size={14} className="mr-1" /> 編輯
                           </Button>
@@ -364,7 +390,7 @@ export default function AdminMembersPage() {
                               size="sm"
                               variant={m.isActive ? "outline" : "default"}
                               className={m.isActive ? "text-destructive" : ""}
-                              disabled={updateMutation.isPending}
+                              disabled={!canEdit || updateMutation.isPending}
                               onClick={() =>
                                 quickUpdate(m, { isActive: !m.isActive })
                               }
@@ -385,24 +411,26 @@ export default function AdminMembersPage() {
       )}
 
       {/* Edit dialog */}
-      <Dialog open={!!edit} onOpenChange={(open) => !open && setEdit(null)}>
+      <Dialog open={!!edit} onOpenChange={(open) => !open && !updateMutation.isPending && setEdit(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>編輯會員 — {edit?.member.name}</DialogTitle>
           </DialogHeader>
           {edit && (
-            <div className="space-y-4">
+            <div className="space-y-4" onChangeCapture={() => setEditError(null)}>
               <div className="space-y-1.5">
-                <Label>登入帳號</Label>
+                <Label htmlFor="edit-member-username">登入帳號</Label>
                 <Input
+                  id="edit-member-username"
                   value={edit.username}
                   onChange={(e) => setEdit({ ...edit, username: e.target.value })}
                   data-testid="input-edit-username"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>設定新密碼</Label>
+                <Label htmlFor="edit-member-password">設定新密碼</Label>
                 <Input
+                  id="edit-member-password"
                   type="password"
                   value={edit.password}
                   onChange={(e) => setEdit({ ...edit, password: e.target.value })}
@@ -413,8 +441,9 @@ export default function AdminMembersPage() {
                 <p className="text-xs text-muted-foreground">系統不會顯示原密碼，只能設定新密碼。</p>
               </div>
               <div className="space-y-1.5">
-                <Label>姓名</Label>
+                <Label htmlFor="edit-member-name">姓名</Label>
                 <Input
+                  id="edit-member-name"
                   value={edit.name}
                   onChange={(e) => setEdit({ ...edit, name: e.target.value })}
                   data-testid="input-edit-name"
@@ -424,6 +453,7 @@ export default function AdminMembersPage() {
                 <div className="space-y-1.5">
                   <Label>Email</Label>
                   <Input
+                    aria-label="Email"
                     value={edit.email}
                     onChange={(e) => setEdit({ ...edit, email: e.target.value })}
                     data-testid="input-edit-email"
@@ -432,6 +462,7 @@ export default function AdminMembersPage() {
                 <div className="space-y-1.5">
                   <Label>電話</Label>
                   <Input
+                    aria-label="電話"
                     value={edit.phone}
                     onChange={(e) => setEdit({ ...edit, phone: e.target.value })}
                     data-testid="input-edit-phone"
@@ -444,7 +475,7 @@ export default function AdminMembersPage() {
                   value={edit.tier}
                   onValueChange={(v) => setEdit({ ...edit, tier: v })}
                 >
-                  <SelectTrigger data-testid="select-edit-tier">
+                  <SelectTrigger aria-label="會員等級" data-testid="select-edit-tier">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -461,7 +492,7 @@ export default function AdminMembersPage() {
                   onValueChange={(v) => setEdit({ ...edit, role: v })}
                   disabled={me?.role !== "admin" || me?.id === edit.member.id}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger aria-label="系統角色權限">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -484,6 +515,7 @@ export default function AdminMembersPage() {
                 </div>
                 <Switch
                   checked={edit.isActive}
+                  aria-label="帳號啟用"
                   disabled={me?.id === edit.member.id}
                   onCheckedChange={(checked) =>
                     setEdit({ ...edit, isActive: checked })
@@ -502,6 +534,7 @@ export default function AdminMembersPage() {
                   </div>
                   <Switch
                     checked={edit.institutionVerified}
+                    aria-label="院所綁定審核"
                     onCheckedChange={(checked) =>
                       setEdit({ ...edit, institutionVerified: checked })
                     }
@@ -511,12 +544,13 @@ export default function AdminMembersPage() {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEdit(null)}>
+            {editError && <p role="alert" className="text-sm text-destructive mr-auto">{editError}</p>}
+            <Button variant="outline" disabled={updateMutation.isPending} onClick={() => setEdit(null)}>
               取消
             </Button>
             <Button
               onClick={submitEdit}
-              disabled={updateMutation.isPending}
+              disabled={!canEdit || updateMutation.isPending}
               data-testid="button-save-member"
             >
               {updateMutation.isPending ? "儲存中…" : "儲存"}

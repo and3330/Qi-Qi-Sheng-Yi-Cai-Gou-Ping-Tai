@@ -21,6 +21,10 @@ export interface SessionUser {
 interface AuthCtx {
   user: SessionUser | null;
   loading: boolean;
+  needsSetup: boolean;
+  shopAdmin: { username: string; name: string; email: string | null } | null;
+  authError: string | null;
+  connectShop: () => Promise<void>;
   login: (companyCode: string, username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -29,6 +33,7 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx>({
   user: null, loading: true,
+  needsSetup: false, shopAdmin: null, authError: null, connectShop: async () => {},
   login: async () => {}, logout: async () => {}, refresh: async () => {}, hasRole: () => false,
 });
 
@@ -38,6 +43,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [shopAdmin, setShopAdmin] = useState<AuthCtx["shopAdmin"]>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
   const userScopeRef = useRef<string | null>(null);
 
   const updateUser = (nextUser: SessionUser | null) => {
@@ -52,6 +60,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(nextUser);
   };
 
+  const connectShop = async () => {
+    setAuthError(null);
+    const res = await fetch("/erp-api/public/shop-login", {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" }, body: "{}",
+    });
+    const data = await res.json();
+    if (res.status === 401) { setNeedsSetup(false); setShopAdmin(null); setAuthError("請先登入商城管理者帳號，或使用下方 ERP 獨立帳號登入。"); return; }
+    if (!res.ok) throw new Error(data.error || "無法接續商城登入，請稍後再試");
+    sessionStorage.removeItem("erp-shop-auto-login-paused");
+    setNeedsSetup(data.needsSetup === true);
+    setShopAdmin(data.shopAdmin ?? null);
+    if (data.user) {
+      updateUser(data.user);
+    }
+  };
+
   const refresh = async () => {
     try {
       const res = await fetch(`/erp-api/admin/me`, { credentials: "include" });
@@ -59,9 +84,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updateUser(await res.json());
       } else {
         updateUser(null);
+        if (res.status === 401 && sessionStorage.getItem("erp-shop-auto-login-paused") !== "1") {
+          await connectShop();
+        } else if (res.status !== 401) {
+          throw new Error("ERP 登入狀態暫時無法確認，請稍後再試");
+        }
       }
-    } catch {
+    } catch (err) {
       updateUser(null);
+      setAuthError(err instanceof Error ? err.message : "無法連線至 ERP，請稍後再試");
     }
     finally { setLoading(false); }
   };
@@ -99,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
+    sessionStorage.setItem("erp-shop-auto-login-paused", "1");
     try {
       await fetch(`/erp-api/admin/logout`, { method: "POST", credentials: "include" });
     } finally {
@@ -111,5 +143,5 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasRole = (...roles: string[]) =>
     !!user && (roles.length === 0 || user.role === "super_admin" || roles.includes(user.role));
 
-  return <Ctx.Provider value={{ user, loading, login, logout, refresh, hasRole }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, needsSetup, shopAdmin, authError, connectShop, login, logout, refresh, hasRole }}>{children}</Ctx.Provider>;
 }
