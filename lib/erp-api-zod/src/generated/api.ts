@@ -1698,6 +1698,7 @@ export const CreateVoucherBody = zod.object({
   customerId: zod.number().int().optional(),
   supplierId: zod.number().int().optional(),
   employeeId: zod.number().int().optional(),
+  teacherId: zod.number().int().optional(),
   items: zod.array(
     zod.object({
       description: zod.string(),

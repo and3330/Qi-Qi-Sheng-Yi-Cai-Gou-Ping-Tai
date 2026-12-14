@@ -109,8 +109,18 @@ function PendingCard({ pending, state, onDecide }: { pending: Pending; state?: P
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{item.sensitive}
               </p>
             )}
+            {item.facts && item.facts.length > 0 && (
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" data-testid="ai-chat-pending-facts">
+                {item.facts.map((fact, i) => (
+                  <div key={i} className="contents">
+                    <dt className="whitespace-nowrap text-muted-foreground">{fact.label}</dt>
+                    <dd className="break-words font-medium">{fact.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <details className="mt-1">
-              <summary className="cursor-pointer text-xs text-muted-foreground">詳細內容</summary>
+              <summary className="cursor-pointer text-xs text-muted-foreground">完整送出內容</summary>
               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{item.detail}</pre>
             </details>
           </li>

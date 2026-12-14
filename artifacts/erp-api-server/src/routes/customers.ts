@@ -5,6 +5,7 @@ import { eq, ilike, or, sql, and, ne, lte, asc } from "drizzle-orm";
 import { db, customersTable, activitiesTable, invoicesTable, invoiceSettlementsTable, vouchersTable } from "@workspace/erp-db";
 import { requireAuth } from "../middleware/require-auth";
 import { safeJsonDatabaseErrorHandler } from "../middleware/safe-json-db-error";
+import { CUSTOMER_USAGE_TABLES, customerInUseMessage, type CustomerUsage } from "../lib/customer-usage";
 import {
   CUSTOMER_CONFLICT_MESSAGE, CustomerInputError, conflictField, findCustomerConflict,
   lockCustomerMaster, normalizeCustomerInput, type CustomerInput,
@@ -50,6 +51,10 @@ router.get("/customers", async (req, res): Promise<void> => {
       creditLimit: customersTable.creditLimit,
       category: customersTable.category,
       remarks: customersTable.remarks,
+      bankName: customersTable.bankName,
+      bankBranch: customersTable.bankBranch,
+      bankAccountName: customersTable.bankAccountName,
+      bankAccountNumber: customersTable.bankAccountNumber,
       isActive: customersTable.isActive,
       createdAt: customersTable.createdAt,
       totalOrders: sql<number>`(SELECT COUNT(*) FROM sales_orders WHERE customer_id = "customers"."id")::int`,
@@ -144,6 +149,13 @@ router.post("/customers/batch", async (req, res): Promise<void> => {
   res.status(201).json({ count: outcome.count });
 });
 
+// 列表關鍵字搜尋用：全名對簡稱、編號（只給有簡稱或編號的，資料很小）
+router.get("/customers/aliases", async (_req, res): Promise<void> => {
+  const rows = await db.select({ name: customersTable.name, shortName: customersTable.shortName, customerCode: customersTable.customerCode })
+    .from(customersTable).where(or(sql`COALESCE(${customersTable.shortName}, '') <> ''`, sql`COALESCE(${customersTable.customerCode}, '') <> ''`));
+  res.json(rows);
+});
+
 router.get("/customers/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -159,6 +171,13 @@ router.patch("/customers/:id", async (req, res): Promise<void> => {
   const fields = ["name", "customerCode", "shortName", "email", "phone", "mobile", "contactPerson", "salesPerson", "address", "city", "country", "taxId", "category", "remarks"];
   for (const f of fields) {
     if (req.body[f] !== undefined) updates[f] = req.body[f];
+  }
+  // 付款銀行四個欄位：去掉前後空白，空白存成沒有資料
+  for (const f of ["bankName", "bankBranch", "bankAccountName", "bankAccountNumber"]) {
+    const value = req.body[f];
+    if (value === undefined) continue;
+    if (value !== null && typeof value !== "string" && typeof value !== "number") { res.status(400).json({ error: "欄位格式錯誤", field: f }); return; }
+    updates[f] = value === null ? null : (String(value).trim().slice(0, 100) || null);
   }
   if (typeof req.body.isActive === "boolean") updates.isActive = req.body.isActive;
   if (req.body.paymentTermId !== undefined) updates.paymentTermId = (req.body.paymentTermId === null || req.body.paymentTermId === "" ? null : (Number.isInteger(Number(req.body.paymentTermId)) && Number(req.body.paymentTermId) > 0 ? Number(req.body.paymentTermId) : null));
@@ -297,11 +316,28 @@ router.get("/customers/:id/statement", async (req, res): Promise<void> => {
   res.json({ customer, summary, invoices });
 });
 
+/** 這個客戶被哪些單據用到（各幾張） */
+async function customerUsage(id: number): Promise<CustomerUsage[]> {
+  const out: CustomerUsage[] = [];
+  for (const t of CUSTOMER_USAGE_TABLES) {
+    const result: any = await db.execute(sql`select count(*)::int as n from ${sql.identifier(t.table)} where customer_id = ${id}`);
+    const n = Number((result.rows ?? result)[0]?.n ?? 0);
+    if (n > 0) out.push({ label: t.label, count: n });
+  }
+  return out;
+}
+
 router.delete("/customers/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  // 客戶底下已經有單據就不能刪（資料庫也會擋），先講清楚有哪些單，請改用停用
+  const used = await customerUsage(id);
+  if (used.length > 0) {
+    res.status(409).json({ code: "CUSTOMER_IN_USE", error: customerInUseMessage(used) });
+    return;
+  }
   const [cust] = await db.delete(customersTable).where(eq(customersTable.id, id)).returning();
-  if (!cust) { res.status(404).json({ error: "Customer not found" }); return; }
+  if (!cust) { res.status(404).json({ error: "找不到這個客戶" }); return; }
   res.sendStatus(204);
 });
 

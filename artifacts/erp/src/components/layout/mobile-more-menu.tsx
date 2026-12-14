@@ -1,8 +1,9 @@
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { ROLE_EMPLOYEE } from "@/lib/roles";
-import { navGroups, topLevelNavs, NavItem } from "./sidebar";
+import { navGroups, employeeNavGroups, topLevelNavs, NavItem, NAV_TONES } from "./sidebar";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { APP_VERSION } from "@/lib/app-version";
@@ -34,6 +35,7 @@ const GROUP_COLORS: Record<string, { bg: string; text: string }> = {
 };
 
 export function MobileMoreMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  useBackToClose(isOpen, onClose);
   const [, setLocation] = useLocation();
   const { user, logout } = useAuth();
   const isEmployee = user?.role === ROLE_EMPLOYEE;
@@ -98,18 +100,24 @@ export function MobileMoreMenu({ isOpen, onClose }: { isOpen: boolean; onClose: 
     return result;
   };
 
+  // 跟電腦版側邊選單同一套分區顏色
+  const sectionTone = (label: string) => {
+    const tone = [...navGroups, ...employeeNavGroups].find(g => g.groupLabel === label)?.tone;
+    return tone ? NAV_TONES[tone].chip : "";
+  };
   const sections: { groupLabel: string; items: SectionItem[] }[] = [];
 
+  // 員工自助帳號也要有選單（我的申請、AI 報銷、工時表…），用員工專用的那一組
   if (!isEmployee) {
     topLevelNavs.forEach(item => {
       const items = buildSectionItems(item.label, [item]);
       if (items.length > 0) sections.push({ groupLabel: item.label, items });
     });
-    navGroups.forEach(g => {
-      const items = buildSectionItems(g.groupLabel, g.items);
-      if (items.length > 0) sections.push({ groupLabel: g.groupLabel, items });
-    });
   }
+  (isEmployee ? employeeNavGroups : navGroups).forEach(g => {
+    const items = buildSectionItems(g.groupLabel, g.items);
+    if (items.length > 0) sections.push({ groupLabel: g.groupLabel, items });
+  });
 
   // 所有可直接前往的項目(直接項目 + 資料夾內子項目),供捷徑使用
   const allPathsMap = new Map<string, FlatItem>();
@@ -194,7 +202,7 @@ export function MobileMoreMenu({ isOpen, onClose }: { isOpen: boolean; onClose: 
         </button>
       </div>
 
-      {!isEmployee && (
+      {(
         <div className="px-4 py-2.5 border-b border-border">
           <div className="relative">
             <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -241,7 +249,7 @@ export function MobileMoreMenu({ isOpen, onClose }: { isOpen: boolean; onClose: 
               <div className="text-sm font-bold text-foreground">我的捷徑</div>
               <button
                 onClick={() => setIsEditing(!isEditing)}
-                className={`text-xs font-medium px-3 py-1.5 rounded-full transition-colors ${
+                className={`min-h-11 text-xs font-medium px-3 py-1.5 rounded-full transition-colors ${
                   isEditing
                     ? "bg-primary text-primary-foreground"
                     : "bg-primary/10 text-primary active:bg-primary/20"
@@ -290,8 +298,9 @@ export function MobileMoreMenu({ isOpen, onClose }: { isOpen: boolean; onClose: 
           }
           return (
             <div key={section.groupLabel} className="px-4 py-5 border-b border-border">
-              <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-4 pl-1">
-                {section.groupLabel}
+              <div className="mb-4 flex items-center gap-2 pl-1">
+                {sectionTone(section.groupLabel) && <span className={`h-3.5 w-1.5 rounded-full ${sectionTone(section.groupLabel)}`} />}
+                <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">{section.groupLabel}</span>
               </div>
               {rows.map((row, rowIdx) => {
                 const expandedInRow = row.find(

@@ -89,7 +89,7 @@ export default function DepreciationPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="折舊排程" description="檢視資產折舊紀錄，執行單一或批次折舊計提，每筆折舊自動產生日記帳分錄" />
+      <PageHeader title="折舊排程" description="檢視資產折舊紀錄，執行單一或批次折舊計提，每筆折舊自動產生會計交易分錄" />
 
       {batch.count > 0 && (
         <BatchActionBar
@@ -165,7 +165,7 @@ export default function DepreciationPage() {
                   <th className="text-right px-3 py-2 font-semibold">折舊額</th>
                   <th className="text-right px-3 py-2 font-semibold">累計折舊</th>
                   <th className="text-right px-3 py-2 font-semibold">帳面價值</th>
-                  <th className="text-left px-3 py-2 font-semibold">日記帳</th>
+                  <th className="text-left px-3 py-2 font-semibold">分錄</th>
                 </tr></thead>
                 <tbody>
                   {entries.map(e => (

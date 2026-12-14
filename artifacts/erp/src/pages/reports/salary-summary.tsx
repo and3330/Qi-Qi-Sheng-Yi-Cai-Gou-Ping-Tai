@@ -131,7 +131,7 @@ export default function SalarySummaryPage() {
             <Card>
               <CardContent className="flex items-center gap-4 py-4">
                 <div className="w-10 h-10 rounded-full bg-orange-100 flex items-center justify-center"><Building2 className="h-5 w-5 text-orange-600" /></div>
-                <div><div className="text-sm text-gray-500">雇主負擔</div><div className="text-xl font-bold text-orange-600">{drill(data.totals.laborInsEmployer + data.totals.healthInsEmployer + data.totals.pensionEmployer, fmt(data.totals.laborInsEmployer + data.totals.healthInsEmployer + data.totals.pensionEmployer), "employer", "雇主負擔")}</div></div>
+                <div><div className="text-sm text-gray-500">雇主負擔</div><div className="text-xl font-bold text-orange-600">{drill(data.totals.laborInsEmployer + data.totals.healthInsEmployer + data.totals.pensionEmployer + (data.totals.otherEmployer ?? 0), fmt(data.totals.laborInsEmployer + data.totals.healthInsEmployer + data.totals.pensionEmployer + (data.totals.otherEmployer ?? 0)), "employer", "雇主負擔")}</div></div>
               </CardContent>
             </Card>
           </div>
@@ -153,7 +153,7 @@ export default function SalarySummaryPage() {
                       <MobileCardItem label="應發總額" value={drill(r.grossTotal, fmt(r.grossTotal), "gross", "應發總額", r.period)} valueClass="font-mono text-gray-900" />
                       <MobileCardItem label="應扣總額" value={drill(r.deductions, fmt(r.deductions), "deductions", "應扣總額", r.period)} valueClass="font-mono text-red-600" />
                       <MobileCardItem label="人數" value={drill(r.count, r.count, "net", "薪資單", r.period)} valueClass="font-mono text-gray-600" />
-                      <MobileCardItem label="雇主負擔" value={drill(r.laborInsEmpr + r.healthInsEmpr + r.pensionEmpr, fmt(r.laborInsEmpr + r.healthInsEmpr + r.pensionEmpr), "employer", "雇主負擔", r.period)} valueClass="font-mono text-gray-500" />
+                      <MobileCardItem label="雇主負擔" value={drill(r.laborInsEmpr + r.healthInsEmpr + r.pensionEmpr + (r.otherEmpr ?? 0), fmt(r.laborInsEmpr + r.healthInsEmpr + r.pensionEmpr + (r.otherEmpr ?? 0)), "employer", "雇主負擔", r.period)} valueClass="font-mono text-gray-500" />
                     </MobileCardGrid>
                   </MobileCard>
                 ))}

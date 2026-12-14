@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, gte, lte, ne, sql } from "drizzle-orm";
-import { db, invoicesTable, customersTable, suppliersTable, advancesTable } from "@workspace/erp-db";
+import { db, invoicesTable, customersTable, suppliersTable, advancesTable, vouchersTable } from "@workspace/erp-db";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middleware/require-auth";
 import { ensureVatAccounts, getVatAccountStatuses } from "../lib/auto-journal";
@@ -38,6 +38,8 @@ router.get("/vat-report", async (req, res): Promise<void> => {
       gte(invoicesTable.invoiceDate, startDate),
       lte(invoicesTable.invoiceDate, endDate),
       ne(invoicesTable.status, "Cancelled"),
+      // 草稿還沒成立，不能算進申報數字
+      ne(invoicesTable.status, "Draft"),
     ))
     .orderBy(invoicesTable.invoiceDate),
     getVatAccountStatuses(db),
@@ -86,7 +88,28 @@ router.get("/vat-report", async (req, res): Promise<void> => {
       netAmount: round2(safeNum(advance.amount) - tax), taxAmount: tax,
     });
   }
-  // 2) 已經直接付掉的運費、集運費（沒有開應付發票，只有分錄）
+  // 2) 付款單上勾「進項發票」的行（稅額記在付款單，沒有另外開採購發票）
+  const voucherRows = await db.select({
+    id: vouchersTable.id, voucherNumber: vouchersTable.voucherNumber, voucherDate: vouchersTable.voucherDate,
+    description: vouchersTable.description, items: vouchersTable.items, supplierName: suppliersTable.name,
+  }).from(vouchersTable).leftJoin(suppliersTable, eq(vouchersTable.supplierId, suppliersTable.id)).where(and(
+    gte(vouchersTable.voucherDate, startDate), lte(vouchersTable.voucherDate, endDate),
+    eq(vouchersTable.voucherType, "Payment"), ne(vouchersTable.status, "已作廢"),
+    sql`EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${vouchersTable.items}) = 'array' THEN ${vouchersTable.items} ELSE '[]'::jsonb END) item WHERE item->>'taxAmount' ~ '^[0-9]+(\\.[0-9]+)?$' AND (item->>'taxAmount')::numeric > 0)`,
+  ));
+  for (const voucher of voucherRows) {
+    const lines = (Array.isArray(voucher.items) ? voucher.items as any[] : []).filter(item => safeNum(item?.taxAmount) > 0);
+    const tax = round2(lines.reduce((total, item) => total + safeNum(item.taxAmount), 0));
+    const gross = round2(lines.reduce((total, item) => total + safeNum(item.amount), 0));
+    const invoiceNo = String(lines.find(item => item?.vendorInvoiceNumber)?.vendorInvoiceNumber ?? "");
+    inputInvoices.push({
+      ...blank, id: 3_000_000_000 + voucher.id, invoiceNumber: voucher.voucherNumber, govInvoiceNumber: invoiceNo || null, invoiceType: "Purchase", invoiceDate: voucher.voucherDate,
+      kind: "voucher", displayInvoiceNumber: invoiceNo ? `${invoiceNo}（付款單 ${voucher.voucherNumber}）` : `${voucher.voucherNumber}（付款單，沒填發票號碼）`,
+      partyName: String(voucher.supplierName || voucher.description || "—").slice(0, 60),
+      netAmount: round2(gross - tax), taxAmount: tax,
+    });
+  }
+  // 3) 已經直接付掉的運費、集運費（沒有開應付發票，只有分錄）
   const inputAccountId = taxAccountStatuses.find(status => status.key === "input")?.account?.id;
   if (inputAccountId) {
     const landed: Array<{ id: number; entryNumber: string; entryDate: string; description: string; total: number; tax: number }> = await db.execute(sql`

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/hooks/use-toast";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { call, post } from "@/lib/call";
 import { cn } from "@/lib/utils";
 
@@ -114,6 +115,8 @@ export function DocWindow({ open, onClose, name, number, status, description, ch
   // 關掉視窗就離開編輯，沒存的不留
   useEffect(() => { if (!open) { setDraft(null); setRegistered({ fields: [], columns: [] }); } }, [open]);
   useFormLabels(bodyRef, config.labels, open);
+  // 手機按返回鍵：關掉這張單，不要整頁跳走
+  useBackToClose(open, onClose);
 
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) onClose(); }}>
@@ -125,7 +128,7 @@ export function DocWindow({ open, onClose, name, number, status, description, ch
             {status}
             {hasRole("owner", "admin") && !editing && (
               <button type="button" onClick={() => setDraft(saved ?? {})} title="編輯這個視窗的版面" aria-label="編輯版面" data-testid="button-edit-layout"
-                className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground print:hidden">
+                className="ml-auto inline-flex h-11 w-11 md:h-8 md:w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground print:hidden">
                 <SlidersHorizontal className="h-4 w-4" />
               </button>
             )}
@@ -140,7 +143,7 @@ export function DocWindow({ open, onClose, name, number, status, description, ch
             {children}
           </div>
         </Ctx.Provider>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-background px-4 py-3 md:px-6">{footer}</div>}
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6 md:py-3 max-md:[&_button]:min-h-11">{footer}</div>}
       </DialogContent>
     </Dialog>
   );

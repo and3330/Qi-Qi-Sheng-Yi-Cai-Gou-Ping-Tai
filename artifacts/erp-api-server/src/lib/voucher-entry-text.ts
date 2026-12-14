@@ -1,6 +1,6 @@
 /**
- * 收款單、付款單寫進日記帳的文字（老闆 2026-11-15）：
- * 單上可以一行一行加的「摘要」，就是日記帳那一行的摘要；前面放客戶／供應商，用「｜」隔開，
+ * 收款單、付款單寫進會計交易處理的文字（老闆 2026-11-15）：
+ * 單上可以一行一行加的「摘要」，就是會計交易處理那一行的摘要；前面放客戶／供應商，用「｜」隔開，
  * 跟總分類帳「客戶/供應商名稱、摘要」兩欄對得起來。不再寫「自動分錄 - 收款單 RC-…」這種單號。
  */
 const clean = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, " ").replace(/｜/g, "／").trim() : "");
@@ -59,6 +59,7 @@ export function voucherHistoryRows(voucher: { createdAt: Date | string | null; l
     if (!after.changeRequest && log.action === "update" && before.description !== after.description && after.description !== undefined) {
       detail = `備註：${String(before.description ?? "") || "（空白）"} → ${String(after.description ?? "") || "（空白）"}`;
     }
+    if (after.attribution) detail = "改了歸屬的專案、部門";
     return { at: new Date(log.createdAt).toISOString(), user: log.userName || "系統", action, detail };
   });
   // 從 Ecount 搬過來、或稽核紀錄上線前建立的單，沒有「新增」那一筆：用單據的建立時間補一行

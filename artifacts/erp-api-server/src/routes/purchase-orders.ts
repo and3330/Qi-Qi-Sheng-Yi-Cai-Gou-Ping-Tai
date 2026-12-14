@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { looseSqlMatch } from "../lib/loose-match";
-import { nextDocNumber } from "../lib/doc-number";
+import { nextDocNumber, retryOnDuplicateNumber } from "../lib/doc-number";
 import { randomUUID } from "node:crypto";
 import { eq, and, sql } from "drizzle-orm";
 import { db, purchaseOrdersTable, suppliersTable, itemsTable, activitiesTable, notificationsTable, purchaseReceiptsTable, invoicesTable, employeesTable, warehousesTable } from "@workspace/erp-db";
@@ -163,7 +163,7 @@ router.post("/purchase-orders", async (req, res): Promise<void> => {
   const currency = currencyRaw ? String(currencyRaw).toUpperCase() : "TWD";
   const rateRaw = req.body.exchangeRate;
 
-  const orderItems = [];
+  const orderItems: any[] = [];
   let totalAmount = 0;
   for (const [index, item] of parsed.data.items.entries()) {
     const [dbItem] = await db.select({ itemName: itemsTable.itemName, itemCode: itemsTable.itemCode, specification: itemsTable.specification }).from(itemsTable).where(eq(itemsTable.id, item.itemId));
@@ -192,7 +192,7 @@ router.post("/purchase-orders", async (req, res): Promise<void> => {
   const handlerAndWarehouse = await readHandlerAndWarehouse(req.body);
   if (typeof handlerAndWarehouse === "string") { res.status(400).json({ error: handlerAndWarehouse }); return; }
 
-  const [order] = await db.insert(purchaseOrdersTable).values({
+  const [order] = await retryOnDuplicateNumber(async () => db.insert(purchaseOrdersTable).values({
     orderNumber: await nextDocNumber(db, "purchase_orders", "order_number", "PO", generatePONumber),
     supplierId: parsed.data.supplierId,
     orderDate: parsed.data.orderDate,
@@ -207,7 +207,7 @@ router.post("/purchase-orders", async (req, res): Promise<void> => {
     projectId,
     handlerId: handlerAndWarehouse.handlerId ?? null,
     warehouseId: handlerAndWarehouse.warehouseId ?? null,
-  }).returning();
+  }).returning());
 
   const [sup] = await db.select({ name: suppliersTable.name }).from(suppliersTable).where(eq(suppliersTable.id, parsed.data.supplierId));
 

@@ -6,6 +6,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { judgeRequest, normalizePath } from "../mcp/admin-guard";
+import { SEMANTIC_DOMAINS, type SemanticDomain } from "./semantic-layer";
 
 export interface AgentMsg { role: "system" | "user" | "assistant"; content: string }
 
@@ -28,6 +29,7 @@ export type PendingItem = ({ type: "request" } & WriteRequest) | ({ type: "send_
 
 export type AgentStep =
   | { action: "find"; kind: FindKind; name: string }
+  | { action: "semantic"; domain: SemanticDomain; from: string; to: string }
   | { action: "query"; question: string }
   | { action: "endpoints"; keyword: string }
   | { action: "get"; path: string; query: Record<string, string>; show: boolean }
@@ -63,8 +65,10 @@ ${roleNote(info)}
 可用的步驟：
 1. {"action":"find","kind":"customer|supplier|item|project|department|employee|warehouse","name":"關鍵字"}
    用名稱找主檔，回傳 id 與基本欄位（售價、進價、庫存、統編…）。name 留空會列出前 20 筆。
-2. {"action":"query","question":"完整、可獨立理解的中文問題"}
-   統計、排名、比較、跨表查詢（營收、欠款、庫存、損益、哪些單還沒處理…）。系統會轉成唯讀查詢並把表格顯示給使用者。
+2. {"action":"semantic","domain":"pl_monthly|sales_monthly|po_supplier|cash_flow|cross_reconciliation","from":"2026-01-01","to":"2026-10-31"}
+   **財務與營運指標查詢首選（Semantic Layer，中英文提問皆適用）**！凡問到月損益/營業收入/收入合計/費用/本期損益/季度比較/商品與課程收入（pl_monthly）、月銷售額/訂單數/AOV/上下半年（sales_monthly）、供應商採購/Top5/1688或淘寶佔比（po_supplier）、現金流量表/營業投資籌資現金流/營運資金/人事現金流出（cash_flow）、或任何跨表對帳（銷售vs損益、損益vs現金流、採購vs存貨、月份背離 → cross_reconciliation），**一律優先使用 semantic，不要用 query 猜 SQL**。from/to 為 YYYY-MM-DD。
+3. {"action":"query","question":"完整、可獨立理解的中文問題"}
+   semantic 沒涵蓋的長尾探索查詢（例如查個別單據明細、特定客戶欠款明細）。系統會轉成唯讀查詢並把表格顯示給使用者。
 3. {"action":"get","path":"/sales-orders","query":{"customerId":995},"show":true}
    讀任何模組的清單或單筆（例如 /sales-orders/12）。show:true 會把結果用表格顯示給使用者。
    清單可以帶條件：customerId、supplierId、status，或 search（關鍵字，系統會用相近的意思去找，簡稱、少幾個字都找得到）。
@@ -176,6 +180,15 @@ export function normalizeStep(raw: unknown): AgentStep {
     case "find": {
       const kind = FIND_KINDS.find(k => k === step.kind);
       return kind ? { action: "find", kind, name: str(step.name, 100) } : invalid(`find 的 kind 只能是 ${FIND_KINDS.join("、")}`);
+    }
+    case "semantic": {
+      const domain = SEMANTIC_DOMAINS.find(d => d === step.domain);
+      const from = str(step.from, 20);
+      const to = str(step.to, 20);
+      const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+      if (!domain) return invalid(`semantic 的 domain 只能是 ${SEMANTIC_DOMAINS.join("、")}`);
+      if (!DATE_RE.test(from) || !DATE_RE.test(to)) return invalid("semantic 需要有效的 from 與 to 日期（YYYY-MM-DD）");
+      return { action: "semantic", domain, from, to };
     }
     case "query": {
       const question = str(step.question, 500);
@@ -394,7 +407,19 @@ const RESOURCE_PAGES: Array<[prefix: string, label: string, page: string]> = [
   ["/assets", "開啟資產", "/assets/register"],
 ];
 
-export function pageFor(path: string, body?: Record<string, unknown>): { label: string; path: string } | undefined {
+/** 員工自助帳號開得了的頁面；其他頁面會被導回打卡頁，所以不給連結 */
+const EMPLOYEE_PAGES: Array<[prefix: string, label: string, page: string]> = [
+  ["/payment-requests", "看我的申請", "/hr/my-requests"],
+  ["/vouchers", "看我的申請", "/hr/my-requests"],
+  ["/leaves", "看我的請假", "/hr/leaves"],
+  ["/timesheets", "看我的工時", "/hr/timesheets"],
+];
+
+export function pageFor(path: string, body?: Record<string, unknown>, role?: string): { label: string; path: string } | undefined {
+  if (role === "employee") {
+    const mine = EMPLOYEE_PAGES.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`));
+    return mine ? { label: mine[1], path: mine[2] } : undefined;
+  }
   if (path === "/vouchers" || path.startsWith("/vouchers/")) {
     return body?.voucherType === "付款單" ? { label: "開啟付款單", path: "/accounting/payments" } : { label: "開啟收款單", path: "/accounting/receipts" };
   }

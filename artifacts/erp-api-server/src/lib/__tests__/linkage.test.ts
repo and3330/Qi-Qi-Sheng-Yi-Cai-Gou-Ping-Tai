@@ -141,4 +141,11 @@ describe("銀行明細直接入帳", () => {
     expect(() => bankEntryJournalLines({ debit: "0", credit: "0" }, counter, bank)).toThrow();
     expect(() => bankEntryJournalLines({ debit: "10", credit: "10" }, counter, bank)).toThrow();
   });
+
+  it("銀行明細入帳掛老師：只記在對方科目那一行", () => {
+    const lines: any[] = bankEntryJournalLines({ debit: "0", credit: "3000", description: "跨行轉入" }, { id: 9, accountNumber: "2282", accountName: "暫收款" }, bank, { id: 7, name: "王小明" });
+    const counterLine = lines.find(l => l.accountId === 9);
+    expect(counterLine).toMatchObject({ credit: 3000, teacherId: 7, teacherName: "王小明", description: "王小明｜跨行轉入" });
+    expect(lines.find(l => l.accountId !== 9).teacherId).toBeUndefined();
+  });
 });

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Search, Plus, Pencil, Trash2 } from "lucide-react";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
-import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
+import { BatchActionBar, type BatchField, ACTIVE_BATCH_FIELD } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
 import { useLocation } from "wouter";
 import { ExportMenu } from "@/components/shared/export-menu";
@@ -44,9 +44,7 @@ export default function CustomersPage() {
   });
 
   const batch = useBatchSelection(customers);
-  const customerBatchFields: BatchField[] = [
-    {key:"status",label:"狀態",type:"select",options:[{value:"Active",label:"活躍"},{value:"Inactive",label:"停用"}]},
-  ];
+  const customerBatchFields: BatchField[] = [ACTIVE_BATCH_FIELD];
 
   const deleteMut = useMutation({
     mutationFn: async (id: number) => {

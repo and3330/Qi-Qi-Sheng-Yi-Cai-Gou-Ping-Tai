@@ -37,7 +37,7 @@ router.get("/salary-components/employees", async (_req, res): Promise<void> => {
   res.json(employees.map(emp => {
     const items = assignments.filter(a => a.employeeId === emp.id).flatMap(a => {
       const component = componentById.get(a.componentId);
-      return component ? [{ componentId: a.componentId, name: component.name, kind: component.kind, amount: a.amount, isActive: component.isActive }] : [];
+      return component ? [{ componentId: a.componentId, name: component.name, kind: component.kind, amount: a.amount, isActive: component.isActive, isRegular: component.isRegular }] : [];
     });
     const active = items.filter(i => i.isActive);
     return {
@@ -59,6 +59,8 @@ router.post("/salary-components", async (req, res): Promise<void> => {
   const [row] = await db.insert(salaryComponentsTable).values({
     name, kind: String(body.kind), defaultAmount: Number(body.defaultAmount ?? 0),
     insurable: body.kind === "deduction" ? false : body.insurable !== false,
+    // 經常性給與：加項預設「是」（算加班費時薪、特休折發工資、最低工資時要算進去）
+    isRegular: body.kind === "deduction" ? false : body.isRegular !== false,
     isActive: body.isActive !== false,
     sortOrder: Number.isInteger(Number(body.sortOrder)) ? Number(body.sortOrder) : 0,
     note: typeof body.note === "string" ? body.note.trim().slice(0, 200) || null : null,
@@ -87,6 +89,7 @@ router.put("/salary-components/:id", async (req, res): Promise<void> => {
   const [row] = await db.update(salaryComponentsTable).set({
     name, kind: String(merged.kind), defaultAmount: Number(merged.defaultAmount),
     insurable: merged.kind === "deduction" ? false : (body.insurable === undefined ? existing.insurable : body.insurable !== false),
+    isRegular: merged.kind === "deduction" ? false : (body.isRegular === undefined ? existing.isRegular : body.isRegular !== false),
     isActive: body.isActive === undefined ? existing.isActive : body.isActive !== false,
     sortOrder: body.sortOrder === undefined || !Number.isInteger(Number(body.sortOrder)) ? existing.sortOrder : Number(body.sortOrder),
     note: body.note === undefined ? existing.note : (typeof body.note === "string" ? body.note.trim().slice(0, 200) || null : null),

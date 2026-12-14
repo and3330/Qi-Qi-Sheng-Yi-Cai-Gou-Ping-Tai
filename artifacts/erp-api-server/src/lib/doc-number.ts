@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { todayTaipei } from "./inventory-journal";
+import { pgErrorCode } from "./pg-error";
 
 /**
  * 連號的單據編號：前綴-年月-流水號，例如 SO-202611-0001，每個月從 0001 重新起算。
@@ -43,4 +44,17 @@ export async function nextDocNumber(
 /** 流水號至少四位數，超過 9999 就照實際位數 */
 export function formatDocNumber(head: string, sequence: number): string {
   return head + String(sequence).padStart(4, "0");
+}
+
+/**
+ * 取號和寫入不在同一個交易裡的單據（銷貨單、採購單、付款申請、分錄、詢價單），
+ * 兩個人同時開單可能拿到同一號，後寫入的那筆會被唯一索引擋下。
+ * 這裡遇到「編號重複」就重新取號再寫一次，使用者不會看到錯誤。
+ * run 裡面要自己重新呼叫 nextDocNumber，才會拿到新的號碼。
+ */
+export async function retryOnDuplicateNumber<T>(run: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let i = 1; ; i++) {
+    try { return await run(); }
+    catch (err) { if (pgErrorCode(err) !== "23505" || i >= attempts) throw err; }
+  }
 }

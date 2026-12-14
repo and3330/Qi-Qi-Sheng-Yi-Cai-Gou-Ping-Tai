@@ -1217,7 +1217,7 @@ export default function QuickEntry() {
                       {cat}
                       {categories.length > 1 && (
                         <span
-                          className="absolute -top-1 -right-1 hidden group-hover:flex w-4 h-4 items-center justify-center bg-destructive text-white rounded-full text-[10px] cursor-pointer"
+                          role="button" aria-label="刪除這個分類" className="absolute -top-2 -right-2 flex w-6 h-6 md:-top-1 md:-right-1 md:hidden md:group-hover:flex md:w-4 md:h-4 items-center justify-center bg-destructive text-white rounded-full text-[10px] cursor-pointer"
                           onClick={(e) => { e.stopPropagation(); handleDeleteCategory(cat); }}
                         >×</span>
                       )}
@@ -1254,7 +1254,7 @@ export default function QuickEntry() {
                 onClick={() => handleSwitchSheet(idx)}
               >
                 {sheet.name}
-                <div className="hidden group-hover:flex items-center gap-0.5 ml-1">
+                <div className="flex md:hidden md:group-hover:flex items-center gap-0.5 ml-1">
                   <button
                     className="hover:text-primary"
                     onClick={(e) => { e.stopPropagation(); handleDuplicateSheet(idx); }}
@@ -1408,7 +1408,7 @@ export default function QuickEntry() {
           <DialogHeader>
             <DialogTitle>轉單欄位對應 — {activeCategory}</DialogTitle>
           </DialogHeader>
-          <p className="text-xs text-muted-foreground">設定轉換成銷售訂單時，各欄位的對應關係。欄位編號從 0 開始。</p>
+          <p className="text-xs text-muted-foreground">設定轉換成銷貨單時，各欄位的對應關係。欄位編號從 0 開始。</p>
           <div className="space-y-3 mt-2">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {([

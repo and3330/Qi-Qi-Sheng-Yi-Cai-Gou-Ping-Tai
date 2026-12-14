@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../integration-ingest", () => ({ ingestEvents: vi.fn() }));
 
-import { normalizeEvent, type OrderData, type PayoutData, type RefundData } from "../integration-format";
-import { adapterInfo, cmOrderToEvent, ncaiOrderToEvent } from "../integration-adapters";
+import { normalizeEvent, taxOf, type OrderData, type PayoutData, type RefundData } from "../integration-format";
+import { adapterInfo, cmOrderToEvent, ncaiBundleOrderToEvent, ncaiOrderToEvent } from "../integration-adapters";
 
 const base = (kind: string, data: Record<string, unknown>) => ({ source: "icta-pro", kind, externalId: "X1", occurredAt: "2026-11-13", data });
 
@@ -79,6 +79,45 @@ describe("CM生活+ 與 AI 大學的轉接", () => {
   it("AI 大學沒完成的、國外金流的訂單不轉", () => {
     expect(ncaiOrderToEvent({ id: 1, status: "pending", amount: 1000 })).toBeNull();
     expect(ncaiOrderToEvent({ id: 1, status: "completed", paymentGateway: "Stripe", amount: 1000 })).toBeNull();
+  });
+  it("AI 大學只同步：課程、綠界或藍新收款、2026 年 11 月起（老闆 2026-12-02）", () => {
+    const order = (over: Record<string, unknown> = {}) => ncaiOrderToEvent({ id: 9, status: "completed", paymentGateway: "newebpay", orderType: "course", amount: 100000, createdAt: "2026-11-05T02:00:00Z", ...over });
+    expect(order()).not.toBeNull();
+    expect(order({ paymentGateway: "ECPay" })).not.toBeNull();
+    expect(order({ orderType: undefined })).not.toBeNull();
+    // 其他通路、沒寫金流的不要
+    for (const paymentGateway of ["pay4u", "stripe", "airwallex", "", undefined]) expect(order({ paymentGateway })).toBeNull();
+    // 不是課程的不要
+    expect(order({ orderType: "creditTopup" })).toBeNull();
+    expect(order({ orderType: "consultation" })).toBeNull();
+    // 11 月以前的不要；用台灣時間算（10/31 16:30 UTC 已經是台灣 11/1）
+    expect(order({ createdAt: "2026-10-31T15:59:00Z" })).toBeNull();
+    expect(order({ createdAt: "2026-10-31T16:30:00Z" })).not.toBeNull();
+    expect(order({ createdAt: "not a date" })).toBeNull();
+  });
+  it("AI 大學組合／班級訂單：金額單位是元、狀態是 paid、只收課程與綠界藍新", () => {
+    const order = (over: Record<string, unknown> = {}) => ncaiBundleOrderToEvent({ id: 47, orderNumber: "COH90f8", status: "paid", orderCategory: "course", paymentGateway: "ecpay", amount: 16888, currency: "TWD", productName: "AI 影音實戰班", customerName: "陳", createdAt: "2026-11-21T08:56:23Z", ...over });
+    const event = order()!;
+    expect(event.externalId).toBe("order-47");
+    expect(event.occurredAt).toBe("2026-11-21");
+    const parsed = normalizeEvent(event);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.event.data).toMatchObject({ total: 16888, orderNumber: "COH90f8", taxType: "taxable", payments: [{ method: "ecpay", amount: 16888 }] });
+    expect((event.data as OrderData).invoiceNumber).toBeUndefined();
+    // 官網開了發票就把號碼帶進來；課程一律拆 5% 營業稅
+    expect((order({ invoiceNo: "AB12345678" })!.data as OrderData).invoiceNumber).toBe("AB12345678");
+    expect(taxOf(16888, "taxable")).toEqual({ net: 16083.81, tax: 804.19 });
+    // 開立到一半的占位不是發票號碼
+    expect((order({ invoiceNo: "ISSUING-44100e83-07a2" })!.data as OrderData).invoiceNumber).toBeUndefined();
+    expect((ncaiOrderToEvent({ id: 9, status: "completed", paymentGateway: "newebpay", amount: 100000, createdAt: "2026-11-05T02:00:00Z", invoiceNo: "ISSUING-abc" })!.data as OrderData).invoiceNumber).toBeUndefined();
+    expect(order({ paymentGateway: "newebpay" })).not.toBeNull();
+    // 沒付款的、點數儲值與服務、其他通路、11 月以前的都不要
+    for (const status of ["pending", "failed", "refunded", "completed"]) expect(order({ status })).toBeNull();
+    for (const orderCategory of ["credit_topup", "service", undefined]) expect(order({ orderCategory })).toBeNull();
+    for (const paymentGateway of ["pay4u", "stripe", "airwallex", undefined]) expect(order({ paymentGateway })).toBeNull();
+    expect(order({ createdAt: "2026-10-31T15:59:00Z" })).toBeNull();
+    expect(order({ amount: 0 })).toBeNull();
+    expect(order({ currency: "USD" })).toBeNull();
   });
   it("只有設定過轉接的來源代號可以主動抓資料", () => {
     // 七期網站只載入「七期商城」這個轉接；公司專用的 CM生活+ 等沒有載入

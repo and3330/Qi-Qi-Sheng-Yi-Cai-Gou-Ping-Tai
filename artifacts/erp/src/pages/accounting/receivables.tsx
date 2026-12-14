@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,6 +35,7 @@ interface Overview {
 const FILTERS: Record<string, string> = { owing: "還有欠款的", overdue: "有逾期的", over: "超過信用額度的", all: "全部（含只設了額度的）" };
 
 export default function ReceivablesPage() {
+  useCustomerAliases();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("owing");
@@ -67,7 +69,7 @@ export default function ReceivablesPage() {
     queryFn: () => call<{ count: number; total: number; rows: OpenItem[] }>("receivables/open-items"),
   });
   const keyword = search.trim().toLowerCase();
-  const items = (openItems?.rows || []).filter(item => !keyword || item.customerName.toLowerCase().includes(keyword) || (item.customerCode || "").toLowerCase().includes(keyword) || item.orderNumber.toLowerCase().includes(keyword));
+  const items = (openItems?.rows || []).filter(item => !keyword || customerHit(item.customerName, keyword) || (item.customerCode || "").toLowerCase().includes(keyword) || item.orderNumber.toLowerCase().includes(keyword));
   const tickedItems = (openItems?.rows || []).filter(item => ticked[item.id]);
   const tickedTotal = tickedItems.reduce((sum, item) => sum + item.outstanding, 0);
   const tick = (item: OpenItem, on: boolean) => {
@@ -88,7 +90,7 @@ export default function ReceivablesPage() {
   };
   const rows = (data?.rows || []).filter(row =>
     (filter === "all" || (filter === "owing" && row.outstanding > 0) || (filter === "overdue" && row.overdueAmount > 0) || (filter === "over" && row.overLimit))
-    && (!keyword || row.customerName.toLowerCase().includes(keyword) || (row.customerCode || "").toLowerCase().includes(keyword)));
+    && (!keyword || customerHit(row.customerName, keyword) || (row.customerCode || "").toLowerCase().includes(keyword)));
 
   const open = (row: Row) => { setLimit(row.creditLimit ? String(row.creditLimit) : ""); setPicked({}); setFees({}); setMemo(""); setPayDate(todayText()); setViewing(row); };
   const pickedOrders = (openOrders || []).filter(order => picked[order.id] !== undefined);

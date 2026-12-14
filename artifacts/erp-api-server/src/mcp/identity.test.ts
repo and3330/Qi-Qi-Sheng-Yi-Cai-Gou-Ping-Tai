@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIRECT_WRITE_TOOLS, ROLE_TOOLS, resolveIdentity, roleAllows, roleAllowsDraftType } from "./identity";
+import { BANK_READ_TOOLS, BANK_WRITE_TOOLS, DIRECT_WRITE_TOOLS, ROLE_TOOLS, resolveIdentity, roleAllows, roleAllowsDraftType } from "./identity";
 
 const SALES = "sales-key-0123456789abcdefghij";
 const FINANCE = "finance-key-0123456789abcdefgh";
@@ -61,9 +61,12 @@ describe("MCP 職務權限", () => {
     }
   });
 
-  it("原有共用金鑰維持原本的 10 個工具，不會多出直接生效的權限", () => {
-    expect(ROLE_TOOLS.legacy).toHaveLength(10);
-    for (const tool of DIRECT_WRITE_TOOLS) expect(roleAllows("legacy", tool)).toBe(false);
+  it("原有共用金鑰：原本的 10 個工具，加上開銷貨訂單草稿與它的選項查詢；沒有其他直接生效的權限", () => {
+    // 老闆 2026-12-06：共用金鑰的助理也要能開銷貨訂單（草稿，人確認才成立）
+    expect(ROLE_TOOLS.legacy).toHaveLength(14);
+    // 老闆 2026-12-06：倉庫口頭交代助理出貨，共用金鑰也要能把銷貨單轉出貨單
+    for (const tool of DIRECT_WRITE_TOOLS) expect(roleAllows("legacy", tool)).toBe(tool === "create_sales_order" || tool === "ship_sales_order");
+    for (const tool of ["create_sales_order", "list_sales_order_options"]) expect(roleAllows("legacy", tool)).toBe(true);
   });
 
   it("全權以外的身分不能直接開發票、收款或寄信：這些只有草稿或預覽", () => {
@@ -72,7 +75,22 @@ describe("MCP 職務權限", () => {
       expect(all.has(forbidden)).toBe(false);
     }
     // 會直接生效的工具：前三個依職務開放；通用操作與直接寄報價單只有全權身分有
-    expect([...DIRECT_WRITE_TOOLS].sort()).toEqual(["create_customer", "create_quotation", "erp_request", "match_bank_entry", "send_quotation_pdf"]);
+    expect([...DIRECT_WRITE_TOOLS].sort()).toEqual([
+      "auto_match_bank_statement", "confirm_customer_draft", "create_quotation", "create_sales_order", "erp_request", "import_bank_statement",
+      "match_bank_entry", "post_bank_entries", "send_quotation_pdf", "set_bank_statement_status", "ship_sales_order", "undo_bank_entry_posting", "unmatch_bank_entry",
+    ]);
+    // 銷貨單草稿：業務、財務、全權、舊共用金鑰都能開；唯讀不行
+    for (const role of ["sales", "finance", "admin", "legacy"] as const) expect(roleAllows(role, "create_sales_order")).toBe(true);
+    expect(roleAllows("readonly", "create_sales_order")).toBe(false);
+    // 銀行對帳：會動資料的只有財務與全權；唯讀只能看；業務與舊共用金鑰都沒有
+    for (const tool of BANK_WRITE_TOOLS) {
+      for (const role of ["finance", "admin"] as const) expect(roleAllows(role, tool)).toBe(true);
+      for (const role of ["readonly", "sales", "legacy"] as const) expect(roleAllows(role, tool)).toBe(false);
+    }
+    for (const tool of BANK_READ_TOOLS) {
+      for (const role of ["finance", "admin", "readonly"] as const) expect(roleAllows(role, tool)).toBe(true);
+      for (const role of ["sales", "legacy"] as const) expect(roleAllows(role, tool)).toBe(false);
+    }
     for (const tool of ["erp_request", "send_quotation_pdf"]) expect(all.has(tool)).toBe(false);
   });
 });

@@ -45,6 +45,8 @@ router.get("/projects", async (req, res): Promise<void> => {
       departmentId: projectsTable.departmentId,
       parentId: projectsTable.parentId,
       departmentName: departmentsTable.name,
+      // 部門停用的專案，填單時不該再出現在選單裡
+      departmentIsActive: departmentsTable.isActive,
       totalTasks: sql<number>`(SELECT COUNT(*) FROM tasks WHERE project_id = ${projectsTable.id})::int`,
       completedTasks: sql<number>`(SELECT COUNT(*) FROM tasks WHERE project_id = ${projectsTable.id} AND status = 'Completed')::int`,
     })
@@ -94,6 +96,8 @@ router.get("/projects/:id", async (req, res): Promise<void> => {
       progress: projectsTable.progress, isActive: projectsTable.isActive, createdAt: projectsTable.createdAt,
       departmentId: projectsTable.departmentId,
       departmentName: departmentsTable.name,
+      // 部門停用的專案，填單時不該再出現在選單裡
+      departmentIsActive: departmentsTable.isActive,
       totalTasks: sql<number>`(SELECT COUNT(*) FROM tasks WHERE project_id = ${projectsTable.id})::int`,
       completedTasks: sql<number>`(SELECT COUNT(*) FROM tasks WHERE project_id = ${projectsTable.id} AND status = 'Completed')::int`,
     })

@@ -3,7 +3,7 @@ import { PaymentTermField } from "@/components/shared/payment-term";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/shared/page-header";
 import { ExportMenu } from "@/components/shared/export-menu";
-import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
+import { BatchActionBar, type BatchField, ACTIVE_BATCH_FIELD } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,10 +23,12 @@ type SupForm = {
   supplierCode: string; name: string; shortName: string; email: string;
   phone: string; mobile: string; contactPerson: string;
   address: string; city: string; country: string; taxId: string; category: string; paymentTermId: string;
+  bankName: string; bankCode: string; bankAccountNumber: string;
 };
 const emptyForm: SupForm = {
   supplierCode: "", name: "", shortName: "", email: "", phone: "", mobile: "",
   contactPerson: "", address: "", city: "", country: "", paymentTermId: "", taxId: "", category: "一般供應商",
+  bankName: "", bankCode: "", bankAccountNumber: "",
 };
 
 export default function SuppliersPage() {
@@ -56,7 +58,7 @@ export default function SuppliersPage() {
   });
 
   const batch = useBatchSelection(suppliers);
-  const batchFields: BatchField[] = [{key:"status",label:"狀態",type:"select",options:[{value:"Active",label:"活躍"},{value:"Inactive",label:"停用"}]}];
+  const batchFields: BatchField[] = [ACTIVE_BATCH_FIELD];
 
   const saveMut = useMutation({
     mutationFn: async (data: { id?: number; body: SupForm }) => {
@@ -94,6 +96,7 @@ export default function SuppliersPage() {
       address: s.address || "", city: s.city || "", country: s.country || "",
       taxId: s.taxId || "", category: s.category || "一般供應商",
       paymentTermId: s.paymentTermId ? String(s.paymentTermId) : "",
+      bankName: s.bankName || "", bankCode: s.bankCode || "", bankAccountNumber: s.bankAccountNumber || "",
     });
     setOpen(true);
   };
@@ -258,6 +261,11 @@ export default function SuppliersPage() {
               <div><Label>統編</Label><Input value={form.taxId} onChange={F("taxId")} /></div>
             </div>
             <PaymentTermField value={form.paymentTermId} onChange={(value) => setForm({ ...form, paymentTermId: value })} label="預設付款條件" />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div><Label htmlFor="supplier-bank-name">匯款銀行</Label><Input id="supplier-bank-name" value={form.bankName} onChange={F("bankName")} placeholder="例如 國泰世華 板橋分行" /></div>
+              <div><Label htmlFor="supplier-bank-code">銀行代碼</Label><Input id="supplier-bank-code" value={form.bankCode} onChange={F("bankCode")} inputMode="numeric" maxLength={7} placeholder="銀行 3 碼＋分行 4 碼，共 7 碼" title="匯出網銀整批付款檔要 7 碼" /></div>
+              <div><Label htmlFor="supplier-bank-account">匯款帳號</Label><Input id="supplier-bank-account" value={form.bankAccountNumber} onChange={F("bankAccountNumber")} inputMode="numeric" /></div>
+            </div>
           </div>
       </DocWindow>
     </div>

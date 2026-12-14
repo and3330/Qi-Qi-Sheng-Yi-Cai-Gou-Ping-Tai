@@ -6,7 +6,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Trash2, CheckCircle, FileText, Banknote } from "lucide-react";
+import { Trash2, CheckCircle, FileText, Banknote, Download } from "lucide-react";
+import { BankBatchDialog } from "@/components/shared/bank-batch-dialog";
 import { PayAccountDialog, type PayAccountChoice } from "@/components/shared/pay-account-dialog";
 import { SalarySlipDetailDialog } from "@/components/hr/salary-slip-detail";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
@@ -58,7 +59,7 @@ export default function SalarySlipsPage() {
   const handlePay = async (choice: PayAccountChoice) => {
     if (!payingSlip) return;
     try {
-      await payrollApi.updateSlipStatus(payingSlip.id, "paid", choice.cashAccountId);
+      await payrollApi.updateSlipStatus(payingSlip.id, "paid", choice.cashAccountId, choice.bankFee);
       setPayingSlip(null);
     } catch (error) {
       alert(error instanceof Error ? error.message : "發放失敗");
@@ -78,10 +79,13 @@ export default function SalarySlipsPage() {
   };
 
   const batch = useBatchSelection(slips);
+  const [bankFile, setBankFile] = useState(false);
 
   return (
     <div className="space-y-6">
-      <PageHeader title="薪資單列表" description="檢視與管理每月薪資單" />
+      <PageHeader title="薪資單列表" description="檢視與管理每月薪資單"
+        action={batch.count > 0 ? <Button variant="outline" onClick={() => setBankFile(true)}><Download className="h-4 w-4 mr-1" />匯出網銀付款檔（{batch.count} 筆）</Button> : undefined} />
+      <BankBatchDialog open={bankFile} onOpenChange={setBankFile} kind="salary-slips" ids={batch.ids.map(Number)} />
 
       {batch.count > 0 && (
         <BatchActionBar
@@ -101,7 +105,7 @@ export default function SalarySlipsPage() {
           <Select value={year} onValueChange={setYear}>
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {[2024, 2025, 2026].map(y => (
+              {Array.from({ length: now.getFullYear() + 1 - 2024 + 1 }, (_, i) => 2024 + i).map(y => (
                 <SelectItem key={y} value={String(y)}>{y}</SelectItem>
               ))}
             </SelectContent>
@@ -240,6 +244,7 @@ export default function SalarySlipsPage() {
         title="發放薪資"
         confirmLabel="確認發放"
         summary={payingSlip ? <>{payingSlip.year} 年 {payingSlip.month} 月薪資，實發 <span className="font-semibold text-foreground">{fmt(Number(payingSlip.netSalary) || 0)}</span>。發放後會自動產生薪資分錄，而且不能再修改。</> : null}
+        bankFee={{}}
         onConfirm={handlePay}
       />
     </div>

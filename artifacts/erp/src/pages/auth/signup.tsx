@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/ui/password-input";
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
@@ -93,11 +94,11 @@ export default function SignupPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="password">密碼</Label>
-                <Input id="password" type="password" value={form.password} onChange={set("password")} required autoComplete="new-password" placeholder="至少 6 字元" className="h-11" />
+                <PasswordInput id="password" value={form.password} onChange={set("password")} required autoComplete="new-password" placeholder="至少 6 字元" className="h-11" />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="password2">確認密碼</Label>
-                <Input id="password2" type="password" value={form.password2} onChange={set("password2")} required autoComplete="new-password" className="h-11" />
+                <PasswordInput id="password2" value={form.password2} onChange={set("password2")} required autoComplete="new-password" className="h-11" />
               </div>
               {error && <div className="text-sm text-destructive font-medium p-3 bg-destructive/10 rounded-lg" role="alert">{error}</div>}
               <Button type="submit" className="w-full h-11 text-base mt-2" disabled={submitting}>

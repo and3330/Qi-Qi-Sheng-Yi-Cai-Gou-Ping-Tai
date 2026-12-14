@@ -56,7 +56,7 @@ export function buildSetupReminders(c: Counts, year: number): SetupReminder[] {
     {
       key: "opening-balance", kind: "auto", done: c.openingEntries > 0, path: "/accounting/journal",
       title: "輸入期初餘額（開帳）",
-      detail: "把開始使用系統前各科目的餘額輸入進來，資產負債表才會是完整的數字。在日記帳頁按「期初餘額」。",
+      detail: "把開始使用系統前各科目的餘額輸入進來，資產負債表才會是完整的數字。在會計交易處理頁按「期初餘額」。",
     },
     {
       key: "cash-accounts", kind: "auto", done: c.cashAccounts > 0, path: "/accounting/accounts",

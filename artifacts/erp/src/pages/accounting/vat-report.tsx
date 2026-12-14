@@ -33,6 +33,7 @@ export default function VatReportPage() {
   const openRow = (row: any) => {
     if (row.kind === "advance") navigate(`/accounting/advances?open=${row.id - 1_000_000_000}`);
     else if (row.kind === "landed_cost") setEntryId(row.id - 2_000_000_000);
+    else if (row.kind === "voucher") navigate("/accounting/payments");
     else navigate(`/accounting/invoices?open=${row.id}`);
   };
   const initial = useMemo(initialPeriod, []);

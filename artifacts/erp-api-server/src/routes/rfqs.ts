@@ -6,7 +6,7 @@ import {
   type Rfq, type RfqItem, type RfqQuote,
 } from "@workspace/erp-db";
 import { requireAuth } from "../middleware/require-auth";
-import { nextDocNumber } from "../lib/doc-number";
+import { nextDocNumber, retryOnDuplicateNumber } from "../lib/doc-number";
 import { todayTaipei } from "../lib/inventory-journal";
 import { isRealDate } from "../lib/cash-accounts";
 import { friendlyCaughtError } from "../lib/friendly-errors";
@@ -98,10 +98,10 @@ router.post("/rfqs", handle("建立詢價單失敗", async (req, res) => {
   const items = await readItems(req.body?.items);
   const [project] = await db.select({ id: projectsTable.id }).from(projectsTable).where(eq(projectsTable.id, header.projectId));
   if (!project) fail("專案不存在");
-  const [rfq] = await db.insert(rfqsTable).values({
+  const [rfq] = await retryOnDuplicateNumber(async () => db.insert(rfqsTable).values({
     ...header, items, quotes: [], createdBy: actor(req),
     rfqNumber: await nextDocNumber(db, "rfqs", "rfq_number", "RFQ", () => `RFQ-${String(Date.now()).slice(-8)}`, header.rfqDate),
-  }).returning();
+  }).returning());
   await db.insert(activitiesTable).values({ type: "create", title: "詢價單已建立", description: `${rfq.rfqNumber} ${rfq.title || ""}`.trim(), module: "Purchasing" });
   res.status(201).json(withComparison(rfq));
 }));

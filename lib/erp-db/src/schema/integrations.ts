@@ -73,6 +73,9 @@ export interface IntegrationResult {
   salesOrderNumber?: string;
   journalEntryNumbers?: string[];
   customerId?: number;
+  teacherId?: number;
+  supplierId?: number;
+  employeeId?: number;
   storedValueBalance?: number;
   summary?: string;
 }

@@ -18,7 +18,7 @@ Exports from `drafts.ts`:
 - `validateDraft(type, storedPayload)`: async, requires `runWithTenant` context, validates references and balances and returns the **existing human POST request body**.
 - `draftTarget(type)`: `/vouchers`, `/quotations`, `/payment-requests`, `/invoices`.
 
-The stored payload is canonical draft input, not the converted return value. Receipt/payment payload includes `accountId` at header level, Chinese `voucherType` 收款單/付款單, `voucherDate`, appropriate party ID, description, and `items[{invoiceId,amount}]`; a line may instead settle an order directly with `{salesOrderId,amount}` (receipts) or `{purchaseOrderId,amount}` (payments), checked against the order's party and outstanding balance (including Ecount `legacyPaid`). Conversion adds accountId and description to each voucher item and computes totalAmount. Do not feed converted payload back into the canonical validator.
+The stored payload is canonical draft input, not the converted return value. Receipt/payment payload includes `accountId` at header level, Chinese `voucherType` 收款單/付款單, `voucherDate`, appropriate party ID, description, and `items[{invoiceId,amount}]`; a line may instead settle an order directly with `{salesOrderId,amount}` (receipts) or `{purchaseOrderId,amount}` (payments), checked against the order's party and outstanding balance (including Ecount `legacyPaid`). A line may carry an optional `fee` (bank charge: for receipts the part the bank deducted, so cash received = amount - fee and fee < amount), and the header an optional `feeAccountId` (an expense leaf account; when omitted the ERP uses the expense account named 手續費). Conversion adds accountId and description to each voucher item and computes totalAmount. Do not feed converted payload back into the canonical validator.
 
 Human approval must authenticate and authorize its own user/tenant (never the AI bearer), lock the pending draft, validate again, call the existing human create logic with the converted body, and atomically record confirmedBy/confirmedAt/resultDocumentId/status. Reject duplicate approval. The human financial route must retain its own row locking, period, settlement and approval checks; AI drafts do not reserve funds. Never directly insert financial tables based on draft JSON. Rejection changes only draft state. Accounts have no active column in current ERP schema: validation requires existing non-group Asset account; no fabricated active status.
 
@@ -143,8 +143,8 @@ one key value disables the endpoint (503) rather than guessing an identity.
 
 | secret | role | tools |
 |---|---|---|
-| `ERP_AI_KEY_SALES` | sales | search/get documents and customers, `create_customer`, `create_customer_draft`, `create_quotation`, `list_my_drafts`, `request_quotation_email` |
-| `ERP_AI_KEY_FINANCE` | finance | all reads, `create_document_draft`, `create_receipt_draft`, `list_my_drafts`, `list_unmatched_bank_entries`, `match_bank_entry`, `preview_invoice_email`, `request_invoice_email` |
+| `ERP_AI_KEY_SALES` | sales | search/get documents and customers, `create_customer`, `create_customer_draft`, `create_quotation`, `create_sales_order`, `list_my_drafts`, `request_quotation_email` |
+| `ERP_AI_KEY_FINANCE` | finance | all reads, `create_document_draft`, `create_receipt_draft`, `create_sales_order`, `list_my_drafts`, `list_unmatched_bank_entries`, `match_bank_entry`, `preview_invoice_email`, `request_invoice_email` |
 | `ERP_AI_KEY_READONLY` | readonly | all reads, `list_unmatched_bank_entries`, `preview_invoice_email` |
 | `ERP_AI_KEY` | legacy | the original 10 tools, unchanged |
 
@@ -155,7 +155,10 @@ Tiers:
 
 - **Immediate** (`DIRECT_WRITE_TOOLS`): `create_customer` (same normalisation, 統編 and duplicate
   rules and advisory lock as `POST /customers`), `create_quotation` (always `Draft`; a human must
-  mark it Accepted before it can become a sales order), `match_bank_entry` (entry must be
+  mark it Accepted before it can become a sales order), `create_sales_order` (goes through the same
+  `POST /sales-orders` as a human, always `Draft`, so it appears in the sales order list at once but
+  posts nothing and moves no stock until a human confirms it; user-bound keys get it whenever the
+  user's role may create sales orders), `match_bank_entry` (entry must be
   Unmatched, amounts equal, voucher not matched elsewhere; a human can unmatch).
 - **Draft, human confirms in the ERP**: invoices (`create_document_draft` / `sales_invoice`),
   receipts (`create_receipt_draft`), payments and payment requests. Unchanged approval contract.

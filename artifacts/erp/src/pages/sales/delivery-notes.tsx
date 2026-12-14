@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { selectableDepartments, selectableProjects, departmentLabel, projectPickerLabel } from "@/lib/select-options";
 import { PageHeader } from "@/components/shared/page-header";
@@ -57,6 +58,7 @@ function getMonthRange() {
 }
 
 export default function DeliveryNotesPage() {
+  useCustomerAliases();
   const reloadKey = useAutoReloadKey();
   const [notes, setNotes] = useState<DeliveryNote[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -82,7 +84,7 @@ export default function DeliveryNotesPage() {
       if (dateTo && n.deliveryDate > dateTo) return false;
       if (search) {
         const q = search.toLowerCase();
-        if (!(n.noteNumber.toLowerCase().includes(q) || n.customerName.toLowerCase().includes(q))) return false;
+        if (!(n.noteNumber.toLowerCase().includes(q) || customerHit(n.customerName, q))) return false;
       }
       return true;
     });
@@ -293,7 +295,7 @@ export default function DeliveryNotesPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="出貨單" description="管理出貨流程，確認後自動扣除庫存" hint={<PageHint hintKey="delivery-notes">這裡記錄實際交付給客戶的品項。通常由已確認的銷售訂單轉入，核對出貨日期與數量後再確認。小提醒：確認會扣除庫存，若出貨有變更應先修正數量再送出。</PageHint>} />
+      <PageHeader title="出貨單" description="管理出貨流程，確認後自動扣除庫存" hint={<PageHint hintKey="delivery-notes">這裡記錄實際交付給客戶的品項。通常由已確認的銷貨單轉入，核對出貨日期與數量後再確認。小提醒：確認會扣除庫存，若出貨有變更應先修正數量再送出。</PageHint>} />
 
       {batch.count > 0 && (
         <BatchActionBar

@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { selectableDepartments, selectableProjects, departmentLabel, projectPickerLabel } from "@/lib/select-options";
 import { PageHeader } from "@/components/shared/page-header";
@@ -41,6 +42,7 @@ function getMonthRange() {
 }
 
 export default function SalesReturnsPage() {
+  useCustomerAliases();
   const reloadKey = useAutoReloadKey();
   const [returns, setReturns] = useState<SalesReturn[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -64,7 +66,7 @@ export default function SalesReturnsPage() {
       if (dateTo && r.returnDate > dateTo) return false;
       if (search) {
         const q = search.toLowerCase();
-        if (!(r.returnNumber.toLowerCase().includes(q) || r.customerName.toLowerCase().includes(q))) return false;
+        if (!(r.returnNumber.toLowerCase().includes(q) || customerHit(r.customerName, q))) return false;
       }
       return true;
     });

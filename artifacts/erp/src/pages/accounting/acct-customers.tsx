@@ -30,7 +30,7 @@ export default function AcctCustomersPage() {
   const filtered = customers?.filter(c => {
     if (!search) return true;
     const q = search.toLowerCase();
-    return c.name.toLowerCase().includes(q) || (c.email || "").toLowerCase().includes(q) || (c.taxId || "").toLowerCase().includes(q);
+    return c.name.toLowerCase().includes(q) || String((c as any).shortName || "").toLowerCase().includes(q) || (c.email || "").toLowerCase().includes(q) || (c.taxId || "").toLowerCase().includes(q);
   });
 
   return (

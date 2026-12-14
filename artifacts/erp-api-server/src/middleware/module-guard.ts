@@ -54,8 +54,9 @@ export const MODULE_API_MAP: Record<string, string[]> = {
   "/hr/insurance-brackets": ["/insurance-brackets"],
   // 銷售
   "/sales/customers": ["/customers"],
-  "/sales/orders": ["/sales-orders", "/registrants"],
-  "/sales/quick-entry": ["/sales-orders"],
+  // /create-sales-order 是「快速開單」的建單端點：沒列進來的話，沒有銷貨單權限的自訂角色也能開單（2026-12-06）
+  "/sales/orders": ["/sales-orders", "/registrants", "/create-sales-order"],
+  "/sales/quick-entry": ["/sales-orders", "/create-sales-order"],
   "/sales/quotations": ["/quotations", "/ai/quotation-import"],
   "/sales/order-templates": ["/order-templates"],
   "/sales/quotation-templates": ["/quotation-templates"],

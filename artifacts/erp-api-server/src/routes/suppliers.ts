@@ -4,8 +4,30 @@ import { eq, ilike, or, sql, and, ne, asc } from "drizzle-orm";
 import { db, suppliersTable, activitiesTable, invoicesTable } from "@workspace/erp-db";
 import { requireAuth } from "../middleware/require-auth";
 
+import { supplierBankFields } from "../lib/supplier-bank";
+
 const router: IRouter = Router();
 router.use("/suppliers", requireAuth);
+
+/**
+ * 防止同一家供應商建兩次：統一編號、供應商編號、名稱（不分大小寫、去掉前後空白）任一個和別筆相同就擋下。
+ * 沒填的欄位不比對。excludeId 是修改時排除自己。回傳給使用者看的訊息，沒有重複回傳 null。
+ */
+async function supplierDuplicateMessage(input: { name?: unknown; taxId?: unknown; supplierCode?: unknown }, excludeId?: number): Promise<string | null> {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const name = text(input.name), taxId = text(input.taxId), code = text(input.supplierCode);
+  const checks = [
+    taxId ? { cond: sql`btrim(${suppliersTable.taxId}) = ${taxId}`, label: `統一編號 ${taxId}` } : null,
+    code ? { cond: sql`lower(btrim(${suppliersTable.supplierCode})) = ${code.toLowerCase()}`, label: `供應商編號 ${code}` } : null,
+    name ? { cond: sql`lower(btrim(${suppliersTable.name})) = ${name.toLowerCase()}`, label: `名稱「${name}」` } : null,
+  ].filter((c): c is { cond: ReturnType<typeof sql>; label: string } => c !== null);
+  for (const check of checks) {
+    const [hit] = await db.select({ id: suppliersTable.id, name: suppliersTable.name }).from(suppliersTable)
+      .where(excludeId ? and(check.cond, ne(suppliersTable.id, excludeId)) : check.cond).limit(1);
+    if (hit) return `已經有供應商使用${check.label}（${hit.name}），請直接用那一筆，不要重複建立`;
+  }
+  return null;
+}
 
 router.get("/suppliers", async (req, res): Promise<void> => {
   const search = req.query.search as string | undefined;
@@ -38,6 +60,9 @@ router.get("/suppliers", async (req, res): Promise<void> => {
       taxId: suppliersTable.taxId,
       paymentTermId: suppliersTable.paymentTermId,
       category: suppliersTable.category,
+      bankName: suppliersTable.bankName,
+      bankCode: suppliersTable.bankCode,
+      bankAccountNumber: suppliersTable.bankAccountNumber,
       isActive: suppliersTable.isActive,
       createdAt: suppliersTable.createdAt,
       totalOrders: sql<number>`(SELECT COUNT(*) FROM purchase_orders WHERE supplier_id = "suppliers"."id")::int`,
@@ -53,8 +78,12 @@ router.get("/suppliers", async (req, res): Promise<void> => {
 router.post("/suppliers", async (req, res): Promise<void> => {
   const { name, supplierCode, shortName, email, phone, mobile, contactPerson, address, city, country, taxId, category } = req.body;
   if (!name) { res.status(400).json({ error: "名稱為必填" }); return; }
+  const bank = supplierBankFields(req.body);
+  if (typeof bank === "string") { res.status(400).json({ error: bank }); return; }
+  const duplicate = await supplierDuplicateMessage({ name, taxId, supplierCode });
+  if (duplicate) { res.status(409).json({ error: duplicate }); return; }
   const [sup] = await db.insert(suppliersTable).values({
-    name, supplierCode, shortName, email, phone, mobile, contactPerson, address, city, country, taxId, category,
+    name, supplierCode, shortName, email, phone, mobile, contactPerson, address, city, country, taxId, category, ...bank,
     ...(req.body.isActive === false ? { isActive: false } : {}),
     paymentTermId: (req.body.paymentTermId === null || req.body.paymentTermId === "" ? null : (Number.isInteger(Number(req.body.paymentTermId)) && Number(req.body.paymentTermId) > 0 ? Number(req.body.paymentTermId) : null)),
   }).returning();
@@ -81,6 +110,7 @@ router.post("/suppliers/batch", async (req, res): Promise<void> => {
     country: r.country || null,
     taxId: r.taxId || null,
     category: r.category || "一般供應商",
+    ...(() => { const bank = supplierBankFields(r); return typeof bank === "string" ? {} : bank; })(),
     ...(r.isActive === false ? { isActive: false } : {}),
   }));
   const inserted = await db.insert(suppliersTable).values(values).returning();
@@ -103,8 +133,17 @@ router.patch("/suppliers/:id", async (req, res): Promise<void> => {
   for (const f of fields) {
     if (req.body[f] !== undefined) updates[f] = req.body[f];
   }
+  const bank = supplierBankFields(req.body);
+  if (typeof bank === "string") { res.status(400).json({ error: bank }); return; }
+  Object.assign(updates, bank);
   if (typeof req.body.isActive === "boolean") updates.isActive = req.body.isActive;
   if (req.body.paymentTermId !== undefined) updates.paymentTermId = (req.body.paymentTermId === null || req.body.paymentTermId === "" ? null : (Number.isInteger(Number(req.body.paymentTermId)) && Number(req.body.paymentTermId) > 0 ? Number(req.body.paymentTermId) : null));
+  // 只比對這次真的有改的欄位：原本就重複的舊資料，改別的欄位時不會被擋
+  const [current] = await db.select({ name: suppliersTable.name, taxId: suppliersTable.taxId, supplierCode: suppliersTable.supplierCode }).from(suppliersTable).where(eq(suppliersTable.id, id));
+  if (!current) { res.status(404).json({ error: "Supplier not found" }); return; }
+  const changed = (f: "name" | "taxId" | "supplierCode") => (typeof updates[f] === "string" && (updates[f] as string).trim() !== (current[f] || "").trim() ? updates[f] : undefined);
+  const duplicate = await supplierDuplicateMessage({ name: changed("name"), taxId: changed("taxId"), supplierCode: changed("supplierCode") }, id);
+  if (duplicate) { res.status(409).json({ error: duplicate }); return; }
   const [sup] = await db.update(suppliersTable).set(updates).where(eq(suppliersTable.id, id)).returning();
   if (!sup) { res.status(404).json({ error: "Supplier not found" }); return; }
   res.json({ ...sup, totalOrders: 0, totalPurchased: 0 });

@@ -3,7 +3,7 @@ import { journalHistoryRows, pickAutoActor, reversalOriginalId } from "../journa
 
 const at = (h: number) => `2026-11-16T0${h}:00:00.000Z`;
 
-describe("日記帳分錄的 H", () => {
+describe("會計交易分錄的 H", () => {
   it("沖銷分錄的編號找得回原分錄", () => {
     expect(reversalOriginalId("JE-R16721-123456")).toBe(16721);
     expect(reversalOriginalId("JE-202611-0001")).toBeNull();

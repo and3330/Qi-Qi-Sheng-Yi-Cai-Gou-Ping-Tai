@@ -23,6 +23,8 @@ export const leaveGrantsTable = pgTable("leave_grants", {
   settledDays: numeric("settled_days", { precision: 5, scale: 1 }),
   settledAmount: numeric("settled_amount", { precision: 12, scale: 2 }),
   settledNote: text("settled_note"),
+  // 折發的工資列在哪一張薪資單上（刪掉那張草稿薪資單時會還原成未結清）
+  settledSlipId: integer("settled_slip_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("leave_grants_employee_idx").on(t.tenantId, t.employeeId, t.periodStart),

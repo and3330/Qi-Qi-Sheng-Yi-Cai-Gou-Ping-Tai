@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  teachersTable, employeesTable, serviceFeesTable, salesOrdersTable, itemsTable, assetsTable, assetMovementsTable,
+  teachersTable, suppliersTable, employeesTable, serviceFeesTable, salesOrdersTable, itemsTable, assetsTable, assetMovementsTable,
   integrationMappingsTable, integrationItemMapsTable, integrationEventsTable, storedValueLedgerTable,
   type IntegrationEvent, type IntegrationMapping, type IntegrationResult, type IntegrationSource,
 } from "@workspace/erp-db";
@@ -10,6 +10,8 @@ import { activeChannels, addReceivable, receivableAccount, splitByChannel } from
 import { logStockMovement } from "./stock-ledger";
 import { nextDocNumber } from "./doc-number";
 import { INCOME_TYPES, serviceFeeProblem, suggestWithholding } from "./service-fees";
+import { externalPersonCode, findSupplier, supplierFieldsOf } from "./integration-person";
+import { ensureInstallments } from "./service-fee-payments";
 import { STORED_VALUE_METHOD, taxOf, type AssetMovementData, type ExpenseData, type OrderData, type PayoutData, type RefundData } from "./integration-format";
 
 /** 收件匣其餘四種單據的入帳：人員報酬、退款、費用、資產異動 */
@@ -30,7 +32,22 @@ async function processedOrder(tx: any, sourceId: number, orderExternalId: string
 }
 
 // ───────── 人員報酬 → 服務費 ─────────
-async function resolvePayee(tx: any, source: IntegrationSource, payee: PayoutData["payee"]): Promise<{ payeeType: "teacher" | "employee"; id: number; name: string; departmentId: number | null }> {
+async function resolvePayee(tx: any, source: IntegrationSource, payee: PayoutData["payee"]): Promise<{ payeeType: "teacher" | "employee" | "supplier"; id: number; name: string; departmentId: number | null }> {
+  if (payee.kind === "supplier") {
+    // 供應商：先認「人員建檔」同步進來的那一筆，再依統編／身分證、Email、手機找；都找不到才建檔
+    const code = payee.externalId ? externalPersonCode(source.code, payee.externalId) : null;
+    let supplier = await findSupplier(tx, code, payee);
+    if (!supplier && !payee.idNumber && !payee.email && !payee.phone) {
+      [supplier] = await tx.select().from(suppliersTable).where(eq(suppliersTable.name, payee.name)).limit(1);
+    }
+    if (!supplier) {
+      [supplier] = await tx.insert(suppliersTable).values({
+        supplierCode: code ?? externalPersonCode(source.code, Date.now().toString().slice(-8)), name: payee.name, contactPerson: payee.name, category: "個人",
+        ...Object.fromEntries(Object.entries(supplierFieldsOf(payee)).filter(([, value]) => value)),
+      }).returning();
+    }
+    return { payeeType: "supplier", id: supplier.id, name: supplier.name, departmentId: null };
+  }
   if (payee.kind === "employee") {
     // 員工一定要先在 ERP 建檔：薪資、投保都跟員工主檔有關，不能由外部系統新增
     const conditions = [payee.employeeNumber ? eq(employeesTable.employeeId, payee.employeeNumber) : null, payee.email ? sql`lower(${employeesTable.email}) = ${payee.email}` : null].filter(Boolean);
@@ -40,7 +57,11 @@ async function resolvePayee(tx: any, source: IntegrationSource, payee: PayoutDat
     }
     throw new Error(`找不到員工「${payee.name}」${payee.employeeNumber ? `（員工編號 ${payee.employeeNumber}）` : ""}。員工要先在 ERP 建檔，請確認員工編號或 Email 是否一致`);
   }
-  // 外聘講師：依身分證字號、Email、電話找；都找不到才建檔
+  // 外聘講師：先認「人員建檔」同步進來的那一筆（編號＝來源代號＋對方的人員編號），再依身分證字號、Email、電話找；都找不到才建檔
+  if (payee.externalId) {
+    const [synced] = await tx.select().from(teachersTable).where(eq(teachersTable.teacherId, externalPersonCode(source.code, payee.externalId))).limit(1);
+    if (synced) return { payeeType: "teacher", id: synced.id, name: synced.name, departmentId: null };
+  }
   for (const [column, value] of [[teachersTable.idNumber, payee.idNumber], [teachersTable.email, payee.email], [teachersTable.phone, payee.phone]] as const) {
     if (!value) continue;
     const [teacher] = await tx.select().from(teachersTable).where(sql`lower(${column}) = ${String(value).toLowerCase()}`).orderBy(teachersTable.id).limit(1);
@@ -52,7 +73,7 @@ async function resolvePayee(tx: any, source: IntegrationSource, payee: PayoutDat
     if (sameName) return { payeeType: "teacher", id: sameName.id, name: sameName.name, departmentId: null };
   }
   const [created] = await tx.insert(teachersTable).values({
-    teacherId: `${source.code.toUpperCase()}-${payee.externalId || Date.now().toString().slice(-8)}`.slice(0, 50),
+    teacherId: externalPersonCode(source.code, payee.externalId || Date.now().toString().slice(-8)),
     name: payee.name, email: payee.email ?? null, phone: payee.phone ?? null, idNumber: payee.idNumber ?? null,
     bankName: payee.bankName ?? null, bankAccountName: payee.bankAccountName ?? null, bankAccountNumber: payee.bankAccountNumber ?? null,
     notes: `由「${source.name}」的報酬單據自動建立`,
@@ -80,7 +101,7 @@ export async function processPayout(tx: any, source: IntegrationSource, event: I
   const payee = await resolvePayee(tx, source, data.payee);
   departmentId = departmentId ?? payee.departmentId;
   // 代扣稅款與二代健保一律由 ERP 算，外部系統只送稅前金額
-  const withholding = suggestWithholding({ incomeType: data.incomeType, amount: data.amount, payeeType: payee.payeeType });
+  const withholding = suggestWithholding({ incomeType: data.incomeType, amount: data.amount, payeeType: payee.payeeType, date: data.serviceDate });
   const problem = serviceFeeProblem({ amount: data.amount, withholdingTax: withholding.withholdingTax, nhiSupplement: withholding.nhiSupplement, hours: data.hours ?? null, rate: data.rate ?? null });
   if (problem) throw new Error(problem);
 
@@ -88,6 +109,7 @@ export async function processPayout(tx: any, source: IntegrationSource, event: I
   const [fee] = await tx.insert(serviceFeesTable).values({
     feeNumber, payeeType: payee.payeeType, payeeName: payee.name,
     teacherId: payee.payeeType === "teacher" ? payee.id : null, employeeId: payee.payeeType === "employee" ? payee.id : null,
+    supplierId: payee.payeeType === "supplier" ? payee.id : null,
     salesOrderId, projectId, departmentId, serviceDate: data.serviceDate,
     description: `${data.description || "報酬"}（${source.name} ${event.externalId}）`.slice(0, 500),
     hours: data.hours === undefined ? null : String(data.hours), rate: data.rate === undefined ? null : String(data.rate),
@@ -104,9 +126,11 @@ export async function processPayout(tx: any, source: IntegrationSource, event: I
     ],
   });
   await tx.update(serviceFeesTable).set({ journalEntryId: journal?.id ?? null }).where(eq(serviceFeesTable.id, fee.id));
+  // 實付超過單筆轉帳上限的，這時就排好分幾次匯、各是哪一天
+  const installments = await ensureInstallments(tx, fee);
   return {
     serviceFeeId: fee.id, serviceFeeNumber: feeNumber, ...(salesOrderId ? { salesOrderId } : {}), journalEntryNumbers: journal ? [journal.entryNumber] : [],
-    summary: `服務費 ${feeNumber}：${payee.name} 應付 ${data.amount}，代扣稅 ${withholding.withholdingTax}、補充保費 ${withholding.nhiSupplement}，實付 ${withholding.netAmount}（到「服務費」付款）`,
+    summary: `服務費 ${feeNumber}：${payee.name} 應付 ${data.amount}，代扣稅 ${withholding.withholdingTax}、補充保費 ${withholding.nhiSupplement}，實付 ${withholding.netAmount}${installments.length > 1 ? `，分 ${installments.length} 次匯款` : ""}（到「服務費」付款）`,
   };
 }
 

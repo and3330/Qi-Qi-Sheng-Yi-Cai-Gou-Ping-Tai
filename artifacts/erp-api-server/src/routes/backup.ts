@@ -10,6 +10,7 @@ import { platformOperatorOnly } from "../middleware/saas-guard";
 import { objectStorageClient as storage, objectStorageBucketId as bucketId, privateObjectDir as privateDir } from "../lib/object-storage";
 import { resolveDatabaseUrl, runtimeDatabaseProvider } from "@workspace/erp-db";
 import { restoreSupabaseAccess } from "../lib/supabase-restore-access";
+import { BACKUP_PREFIX, runDatabaseBackup } from "../lib/db-backup";
 
 const router: IRouter = Router();
 router.use("/backup", sessionOnly, requireRole("super_admin"), platformOperatorOnly);
@@ -23,7 +24,6 @@ const restoreUpload = multer({
   limits: { fileSize: 500 * 1024 * 1024 }, // 500MB
 });
 
-const BACKUP_PREFIX = `${privateDir.replace(/\/+$/, "")}/db-backups`;
 
 interface BackupEntry {
   name: string;
@@ -59,70 +59,10 @@ router.get("/backup", async (_req, res): Promise<void> => {
 
 router.post("/backup/run", async (req, res): Promise<void> => {
   if (!bucketId) { res.status(500).json({ error: "Object Storage 未設定" }); return; }
-  const dbUrl = resolveDatabaseUrl();
-
-  const ts = new Date().toISOString().replace(/[:.]/g, "-").replace("T", "_").replace("Z", "");
-  const filename = `erp-${ts}.dump`;
-  const objectPath = `${BACKUP_PREFIX}/${filename}`;
-  const bucket = storage.bucket(bucketId);
-  const file = bucket.file(objectPath);
-
-  let stderr = "";
-  let dump: ReturnType<typeof spawn> | null = null;
-  let needsCleanup = true;
-
-  const cleanup = async () => {
-    if (!needsCleanup) return;
-    needsCleanup = false;
-    try { await file.delete({ ignoreNotFound: true } as any); } catch {}
-  };
-
   try {
-    const writeStream = file.createWriteStream({
-      contentType: "application/octet-stream",
-      resumable: false,
-      metadata: { metadata: { source: "erp-backup", triggeredBy: String(req.session?.user?.username || "unknown") } },
-    });
-
-    // 使用 custom pg_dump format (-Fc) — 比純 SQL 小且支援平行還原
-    dump = spawn("pg_dump", ["-Fc", "--no-owner", "--no-acl",
-      ...(runtimeDatabaseProvider() === "supabase" ? ["--schema=public"] : []),
-      dbUrl], { stdio: ["ignore", "pipe", "pipe"] });
-    dump.stderr!.on("data", (chunk) => { stderr += chunk.toString(); if (stderr.length > 4096) stderr = stderr.slice(-4096); });
-
-    // 子行程錯誤 promise（spawn 失敗 / pg_dump 非 0 退出）
-    const childExit = new Promise<void>((resolve, reject) => {
-      dump!.on("error", (err) => reject(new Error("pg_dump spawn 失敗：" + err.message)));
-      dump!.on("close", (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(`pg_dump 非 0 退出 (code=${code})：${stderr.slice(0, 500)}`));
-      });
-    });
-
-    // pipeline 同時等 stdout 跟 writeStream 都正常結束；若任一端錯誤會 reject
-    // 並會自動 destroy 另一端（防止 hang/leak）
-    const pipeDone = pipeline(dump.stdout!, writeStream);
-
-    // 兩者都成功才算完成；任一失敗就拋出
-    await Promise.all([childExit, pipeDone]);
-
-    // 上傳完成才 stat（getMetadata 確認真的寫進去了）
-    const [meta] = await file.getMetadata();
-    const size = Number(meta.size || 0);
-    needsCleanup = false;
-
-    res.status(201).json({
-      name: filename,
-      path: objectPath,
-      size,
-      sizeMb: Math.round((size / 1024 / 1024) * 100) / 100,
-      createdAt: new Date().toISOString(),
-    });
+    res.status(201).json(await runDatabaseBackup({ triggeredBy: String(req.session?.user?.username || "unknown") }));
   } catch (err: any) {
-    // 確保子行程被收掉
-    if (dump && !dump.killed) { try { dump.kill("SIGKILL"); } catch {} }
-    await cleanup();
-    (req as any).log?.error({ err: err.message, stderr: stderr.slice(-500) }, "backup failed");
+    (req as any).log?.error({ err: err.message }, "backup failed");
     res.status(500).json({ error: "備份失敗：" + (err.message || String(err)) });
   }
 });

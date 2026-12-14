@@ -4138,6 +4138,8 @@ components:
           type: integer
         employeeId:
           type: integer
+        teacherId:
+          type: integer
         items:
           type: array
           items:

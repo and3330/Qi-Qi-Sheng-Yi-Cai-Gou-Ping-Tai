@@ -125,6 +125,39 @@ export default function MenuPermissionsPage() {
     });
   };
 
+  // 大分類一次勾選：整區每一項都勾了就顯示勾，部分勾顯示半勾；點一下全勾，再點全消
+  const sectionState = (items: Row[], role: string): boolean | "indeterminate" => {
+    const on = items.filter((x) => isChecked(x.path, role)).length;
+    return on === 0 ? false : on === items.length ? true : "indeterminate";
+  };
+
+  const setSectionRole = (items: Row[], role: string, allow: boolean) => {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      for (const r of items) {
+        const current = r.path in next ? next[r.path] : (r.defaultRoles ? [...r.defaultRoles] : ROLE_ORDER.slice());
+        next[r.path] = allow
+          ? (current.includes(role) ? current : [...current, role])
+          : current.filter((x) => x !== role);
+      }
+      return next;
+    });
+  };
+
+  const sectionCells = (items: Row[], label: string) => ROLE_ORDER.map((r) => {
+    const state = sectionState(items, r);
+    return (
+      <td key={r} className="px-2 py-1.5 text-center">
+        <Checkbox
+          checked={state}
+          aria-label={`${label}：${ROLE_LABELS[r] || r}全部`}
+          title={state === true ? "全部取消" : "全部勾選"}
+          onCheckedChange={() => setSectionRole(items, r, state !== true)}
+        />
+      </td>
+    );
+  });
+
   const save = async () => {
     setSaving(true);
     try {
@@ -219,23 +252,39 @@ export default function MenuPermissionsPage() {
             <tbody>
               {Array.from(grouped.entries()).map(([groupLabel, parentMap]) => (
                 <Fragment key={groupLabel}>
-                  <tr className="bg-muted/20">
-                    <td colSpan={ROLE_ORDER.length + 2} className="px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+                  <tr className="bg-muted/40 border-t">
+                    <td className="px-3 py-1.5 text-xs font-semibold">
                       {groupLabel}
+                      <span className="ml-2 font-normal text-muted-foreground">整區</span>
                     </td>
+                    {sectionCells(Array.from(parentMap.values()).flat(), groupLabel)}
+                    <td />
                   </tr>
                   {Array.from(parentMap.entries()).map(([parentLabel, items]) => (
-                    items.map((row, idx) => {
+                    <Fragment key={parentLabel}>
+                    {items.length > 1 && (
+                      <tr className="bg-muted/15 border-t">
+                        <td className="px-3 py-1.5 pl-5 text-xs font-medium">
+                          {parentLabel}
+                          <span className="ml-2 font-normal text-muted-foreground">整組 {items.length} 項</span>
+                        </td>
+                        {sectionCells(items, parentLabel)}
+                        <td />
+                      </tr>
+                    )}
+                    {items.map((row, idx) => {
                       const overridden = row.path in overrides;
                       return (
                         <tr key={row.path} className="border-t hover:bg-accent/40">
-                          <td className="px-3 py-1.5">
+                          <td className={`px-3 py-1.5 ${items.length > 1 ? "pl-8" : ""}`}>
                             <div className="flex items-center gap-2">
-                              {idx === 0 && <span className="text-xs font-medium text-foreground">{parentLabel}</span>}
-                              {row.childLabel && (
-                                <span className="text-muted-foreground text-xs">
-                                  {idx === 0 ? "" : "—"} {row.childLabel}
-                                </span>
+                              {items.length > 1 ? (
+                                <span className="text-xs">{row.childLabel || parentLabel}</span>
+                              ) : (
+                                <>
+                                  {idx === 0 && <span className="text-xs font-medium text-foreground">{parentLabel}</span>}
+                                  {row.childLabel && <span className="text-muted-foreground text-xs">{row.childLabel}</span>}
+                                </>
                               )}
                               {overridden && <Badge variant="outline" className="text-[10px] py-0 px-1">自訂</Badge>}
                             </div>
@@ -261,7 +310,8 @@ export default function MenuPermissionsPage() {
                           </td>
                         </tr>
                       );
-                    })
+                    })}
+                    </Fragment>
                   ))}
                 </Fragment>
               ))}

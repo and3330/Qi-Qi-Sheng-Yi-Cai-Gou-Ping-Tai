@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCashAccount, isRealDate, payrollJournalAmounts } from "../cash-accounts";
+import { BANK_FEE_MAX, bankFeeLines, isCashAccount, isRealDate, parseBankFee, payrollJournalAmounts } from "../cash-accounts";
 
 const account = (extra: Record<string, unknown>) => ({
   accountType: "Asset", isGroup: false, accountNumber: "1111", accountName: "庫存現金", cashFlowCategory: null, parentName: null, ...extra,
@@ -150,5 +150,48 @@ describe("開帳分錄", () => {
     expect(built.totalCredit).toBe(400000);
     // 差額 100,000 就是開帳日以前的累積盈餘
     expect(built.difference).toBe(100000);
+  });
+});
+
+import { splitInputTax } from "../cash-accounts";
+
+describe("付款單的進項稅額（老闆 2026-12-04：付給廠商的錢要能拆出進項稅額）", () => {
+  const cash = { accountId: 1, accountNumber: "1113", accountName: "銀行存款" };
+  const cost = { accountId: 9, accountNumber: "5201", accountName: "勞務成本" };
+  const pay = (amount: number) => settlementJournalLines({ kind: "payment", voucherNumber: "PY-1", cash, parts: [{ amount, account: cost }] });
+
+  it("含稅 10,500、稅 500：成本 10,000、進項稅額 500、付出 10,500，借貸相等", () => {
+    const lines = splitInputTax(pay(10500), cost.accountId, 500, "AB12345678");
+    expect(lines.map(l => [l.accountName, l.debit, l.credit])).toEqual([["勞務成本", 10000, 0], ["進項稅額", 500, 0], ["銀行存款", 0, 10500]]);
+    expect(lines[1].accountId).toBeUndefined();
+    expect(lines[1].description).toContain("AB12345678");
+    const sum = (key: "debit" | "credit") => lines.reduce((s, l) => s + l[key], 0);
+    expect(sum("debit")).toBe(sum("credit"));
+  });
+  it("沒有稅額、找不到科目、稅額不小於金額時不動", () => {
+    expect(splitInputTax(pay(1000), cost.accountId, 0)).toEqual(pay(1000));
+    expect(splitInputTax(pay(1000), undefined, 50)).toEqual(pay(1000));
+    expect(splitInputTax(pay(1000), 777, 50)).toEqual(pay(1000));
+    expect(splitInputTax(pay(1000), cost.accountId, 1000)).toEqual(pay(1000));
+  });
+});
+
+describe("parseBankFee / bankFeeLines（付款時銀行另外扣的手續費）", () => {
+  it("沒填就是 0，不加任何分錄", () => {
+    expect(parseBankFee(undefined)).toBe(0);
+    expect(parseBankFee("")).toBe(0);
+    expect(bankFeeLines({ accountName: "銀行存款" }, 0, "PR-1")).toEqual([]);
+  });
+  it("填了就多兩行：借 銀行手續費、貸 付款帳戶，金額相同", () => {
+    const lines = bankFeeLines({ accountId: 7, accountNumber: "1113", accountName: "銀行存款-國泰" }, parseBankFee("15"), "PR-1");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ accountName: "銀行手續費", debit: 15, credit: 0 });
+    expect(lines[1]).toMatchObject({ accountId: 7, accountName: "銀行存款-國泰", debit: 0, credit: 15 });
+  });
+  it("負數、不是數字、超過上限都擋下來", () => {
+    expect(() => parseBankFee(-1)).toThrow();
+    expect(() => parseBankFee("abc")).toThrow();
+    expect(() => parseBankFee(BANK_FEE_MAX + 1)).toThrow();
+    expect(parseBankFee(BANK_FEE_MAX)).toBe(BANK_FEE_MAX);
   });
 });

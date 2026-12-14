@@ -1,3 +1,4 @@
+import { DepartmentFilterOptions, ProjectFilterOptions } from "@/components/shared/dimension-filter-options";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { selectableDepartments, selectableProjects, departmentLabel, projectLabel, projectPickerLabel } from "@/lib/select-options";
 import { DataTable } from "@/components/shared/data-table";
@@ -306,7 +307,7 @@ export default function JournalEntriesPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error);
-      toast(json?.applied ? { title: `已直接修改（${json.requestNumber}）`, description: "公司裡沒有其他可以審核的人，系統已直接執行並留下紀錄" } : res.status === 202 ? { title: `修改申請 ${json.requestNumber} 已送出`, description: "財務或超級管理員核准後才會改，可以到審批中心看進度" } : { title: editing ? "分錄已修改" : "日記帳分錄已建立" });
+      toast(json?.applied ? { title: `已直接修改（${json.requestNumber}）`, description: "公司裡沒有其他可以審核的人，系統已直接執行並留下紀錄" } : res.status === 202 ? { title: `修改申請 ${json.requestNumber} 已送出`, description: "財務或超級管理員核准後才會改，可以到審批中心看進度" } : { title: editing ? "分錄已修改" : "會計交易分錄已建立" });
       setEditing(null);
       setOpen(false);
       fetchEntries(page);
@@ -319,7 +320,7 @@ export default function JournalEntriesPage() {
   const openView = (entry: any) => { setViewEntry(entry); setViewOpen(true); };
 
   // 已入帳的分錄不能刪改，要更正就沖銷：另開一張借貸相反的分錄
-  const canReverse = (entry: any) => entry.status === "Posted" && !/^(沖銷 |作廢)/.test(entry.description || "");
+  const canReverse = (entry: any) => entry.status === "Posted" && !/^(沖銷 |作廢|修改沖回)/.test(entry.description || "");
   const handleReverse = async (entry: any) => {
     const reason = window.prompt(`確定沖銷 ${entry.entryNumber}？\n系統會另開一張借貸相反的分錄，原分錄會保留。\n\n沖銷原因（選填）：`, "");
     if (reason === null) return;
@@ -335,9 +336,27 @@ export default function JournalEntriesPage() {
     }
   };
 
+  // 草稿直接刪；已入帳的送刪除申請（有其他審核人時先送審），由單據開出來的要回原單處理
+  const handleDelete = async (entry: any) => {
+    const draft = entry.status === "Draft";
+    const reason = draft ? "" : window.prompt(`刪除傳票 ${entry.entryNumber}？\n已入帳的傳票刪除要寫原因；有其他審核人時會先送審，通過後才刪。\n由收款單、付款單等單據開出來的傳票，要回原單處理。\n\n刪除原因：`, "");
+    if (draft ? !window.confirm(`確定刪除草稿傳票 ${entry.entryNumber}？`) : !reason || !reason.trim()) return;
+    try {
+      const res = draft
+        ? await fetch(api(`journal-entries/${entry.id}`), { method: "DELETE" })
+        : await fetch(api(`journal-entries/${entry.id}/delete-request`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason: reason!.trim() }) });
+      const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "刪除失敗");
+      toast(body.pending ? { title: "已送出刪除申請", description: `${body.requestNumber}，審核通過後才會刪除` } : { title: "已刪除", description: entry.entryNumber });
+      fetchEntries(page);
+    } catch (err: any) {
+      toast({ title: "刪除失敗", description: err.message, variant: "destructive" });
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <PageHeader title="日記帳" description="財務交易紀錄">
+      <PageHeader title="會計交易處理" description="傳票清單：所有傳票都在這裡，可以新增、檢視、沖銷、刪除">
         <PeriodLockControl key={lockKey} onChanged={d => setLockDate(d || "")} />
         <OpeningBalanceButton onDone={() => fetchEntries(1)} />
         <YearCloseButton onDone={(date) => { setLockDate(date); setLockKey(k => k + 1); }} />
@@ -349,7 +368,7 @@ export default function JournalEntriesPage() {
         </Button>
         <Button variant="outline" onClick={() => setBatchMode("receipt")}><Plus size={16} className="mr-1" />收款單</Button>
         <Button variant="outline" onClick={() => setBatchMode("payment")}><Plus size={16} className="mr-1" />付款單</Button>
-        <Button onClick={openCreate}><Plus size={16} className="mr-1" />新增分錄</Button>
+        <Button onClick={openCreate}><Plus size={16} className="mr-1" />新增傳票</Button>
       </PageHeader>
 
       <Card>
@@ -374,14 +393,14 @@ export default function JournalEntriesPage() {
               <Label className="text-xs text-muted-foreground">部門</Label>
               <select className="h-9 w-40 rounded-md border border-input bg-background px-2 text-sm" value={filterDept} onChange={e => { setPage(1); setFilterDept(e.target.value); }} aria-label="依部門篩選">
                 <option value="">全部部門</option>
-                {departments.map((d: any) => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
+                <DepartmentFilterOptions departments={departments} />
               </select>
             </div>
             <div>
               <Label className="text-xs text-muted-foreground">專案</Label>
               <select className="h-9 w-48 rounded-md border border-input bg-background px-2 text-sm" value={filterProject} onChange={e => { setPage(1); setFilterProject(e.target.value); }} aria-label="依專案篩選">
                 <option value="">全部專案</option>
-                {projects.map((p: any) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
+                <ProjectFilterOptions projects={projects} />
               </select>
             </div>
             <div className="text-sm text-muted-foreground pb-2">共 {totalCount} 筆</div>
@@ -440,9 +459,10 @@ export default function JournalEntriesPage() {
                       <Button variant="ghost" size="icon" onClick={() => handleReverse(r)} aria-label="沖銷" title="沖銷" data-testid={`button-reverse-entry-${r.id}`}><Undo2 size={14} /></Button>
                     )}
                     {r.status === "Reversed" && <span className="text-xs text-muted-foreground">已沖銷</span>}
+                    <Button variant="ghost" size="icon" onClick={() => handleDelete(r)} aria-label="刪除" title="刪除" data-testid={`button-delete-entry-${r.id}`}><Trash2 size={14} className="text-destructive" /></Button>
                   </div>
                 ),
-                className: "w-28",
+                className: "w-36",
               },
             ]}
           />
@@ -470,7 +490,7 @@ export default function JournalEntriesPage() {
       <DocWindow
         open={open}
         onClose={() => setOpen(false)}
-        name={editing ? "修改分錄" : copiedFrom ? `複製分錄（來源 ${copiedFrom}）` : "新增日記帳分錄"} layoutKey="日記帳分錄表單"
+        name={editing ? "修改分錄" : copiedFrom ? `複製分錄（來源 ${copiedFrom}）` : "新增會計交易分錄"} layoutKey="會計交易分錄表單"
         number={editing?.entryNumber}
         extraWide
         footer={<>

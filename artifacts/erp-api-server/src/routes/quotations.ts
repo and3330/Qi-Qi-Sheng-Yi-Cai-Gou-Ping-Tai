@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { applyOrderTax } from "../lib/sales-order-tax";
 import { todayTaipei } from "../lib/inventory-journal";
 import { eq, desc, sql, ilike } from "drizzle-orm";
 import { db, quotationsTable, customersTable, salesOrdersTable, itemsTable, activitiesTable } from "@workspace/erp-db";
@@ -298,7 +299,7 @@ router.post("/quotations/:id/convert-to-sales-order", async (req, res): Promise<
   const [quotation] = await db.select().from(quotationsTable).where(eq(quotationsTable.id, id)).limit(1);
   if (!quotation) { res.status(404).json({ error: "找不到報價單" }); return; }
   if (isLegacyDoc(quotation.extraFields)) { res.status(400).json({ error: LEGACY_DOC_READONLY_MESSAGE }); return; }
-  if (quotation.status === "Converted") { res.status(409).json({ error: "此報價單已轉換為銷售訂單" }); return; }
+  if (quotation.status === "Converted") { res.status(409).json({ error: "此報價單已轉換為銷貨單" }); return; }
   if (quotation.status !== "Accepted") {
     res.status(400).json({ error: `只有「已接受」的報價單可以轉成銷貨單（目前狀態：${quotation.status}）。請先把報價單狀態改為已接受` }); return;
   }
@@ -333,6 +334,11 @@ router.post("/quotations/:id/convert-to-sales-order", async (req, res): Promise<
     });
   }
 
+  // 報價單是稅內還是稅外，銷貨單照著帶；拆出來的含稅總額要跟報價單總額一樣才採用，不然維持原樣不動金額
+  const quoteTaxIncluded = quotation.taxIncluded === true;
+  const taxedOrder = applyOrderTax(orderItems.map(({ amount: _amount, ...line }) => line), { taxable: true, taxIncluded: quoteTaxIncluded });
+  const taxMatches = Math.abs(taxedOrder.total - Number(quotation.grandTotal ?? 0)) < 0.005;
+
   const order = await db.transaction(async (tx) => {
     const claimed = await tx.update(quotationsTable)
       .set({ status: "Converted" })
@@ -346,7 +352,8 @@ router.post("/quotations/:id/convert-to-sales-order", async (req, res): Promise<
       orderDate: todayTaipei(),
       status: "Draft",
       totalAmount: String(quotation.grandTotal ?? 0),
-      items: orderItems,
+      items: taxMatches ? taxedOrder.items : orderItems,
+      taxIncluded: taxMatches ? quoteTaxIncluded : true,
       departmentId: quotation.departmentId,
       projectId: quotation.projectId,
       orderSource: "quotation",
@@ -358,18 +365,18 @@ router.post("/quotations/:id/convert-to-sales-order", async (req, res): Promise<
     return created;
   });
 
-  if (!order) { res.status(409).json({ error: "此報價單已轉換為銷售訂單" }); return; }
+  if (!order) { res.status(409).json({ error: "此報價單已轉換為銷貨單" }); return; }
 
   const [cust] = await db.select({ name: customersTable.name }).from(customersTable).where(eq(customersTable.id, quotation.customerId));
   await db.insert(activitiesTable).values({
     type: "create",
-    title: "報價單轉銷售訂單",
+    title: "報價單轉銷貨單",
     description: `${quotation.quotationNumber} → ${order.orderNumber}（${cust?.name || "客戶"}）`,
     module: "Sales",
   });
 
   res.status(201).json({
-    message: `已建立銷售訂單 ${order.orderNumber}`,
+    message: `已建立銷貨單 ${order.orderNumber}`,
     order,
   });
 });

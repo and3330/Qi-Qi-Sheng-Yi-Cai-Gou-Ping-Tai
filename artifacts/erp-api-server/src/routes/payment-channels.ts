@@ -7,7 +7,14 @@ import {
   CHANNEL_PRESETS, convertLegacyOrders, legacyOrders, normalizeMethod, openReceivables, parsePayoutText, payoutBalanceProblem, payoutInputProblem, planPayout, postPayout, voidPayout,
   type PayoutInput, type PayoutLineInput,
 } from "../lib/payment-channels";
+import { AGING_BUCKETS, summarizeAging } from "../lib/payment-channel-rules";
+import {
+  REPORT_FIELDS, REPORT_FIELD_LABELS, parsePayoutReport, reconcileReport, reportColumnProblem, reportGridFromText, reportPayoutDates,
+  type ReportField, type ReportMapping,
+} from "../lib/payment-channel-report";
 import { pgErrorCode } from "../lib/pg-error";
+import { fetchEcpayRecon, reconRangeProblem } from "../lib/ecpay-recon";
+import { loadIntegration, tenantEcpayPaymentConfig } from "../lib/tenant-integrations";
 import { logger } from "../lib/logger";
 
 /**
@@ -42,7 +49,25 @@ router.get("/integrations/channels", async (_req, res): Promise<void> => {
       FROM channel_receivables WHERE payout_id IS NULL GROUP BY channel_id
     ) o ON o.channel_id = c.id
     ORDER BY c.id`);
-  res.json({ channels: result.rows ?? result, presets: CHANNEL_PRESETS });
+  // 有沒有填綠界金流對帳的金鑰：有才顯示「從綠界抓對帳檔」
+  const ecpayPayment = await loadIntegration("ecpay_payment");
+  res.json({ channels: result.rows ?? result, presets: CHANNEL_PRESETS, ecpayFetchReady: !!ecpayPayment?.secretCipher });
+});
+
+/** 帳齡：每個通路還沒撥款的欠款掛了多久（0–7、8–14、15–30、超過 30 天） */
+router.get("/integrations/channels/aging", async (_req, res): Promise<void> => {
+  const result = await db.execute(sql`
+    SELECT channel_id AS "channelId", entry_date AS "entryDate", SUM(amount)::float AS amount, COUNT(*)::int AS count
+    FROM channel_receivables WHERE payout_id IS NULL GROUP BY channel_id, entry_date`);
+  const rows = ((result as any).rows ?? result) as Array<{ channelId: number; entryDate: string; amount: number; count: number }>;
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10); // 台灣時間的今天
+  const aging = summarizeAging(rows.map(r => ({ channelId: Number(r.channelId), entryDate: String(r.entryDate), amount: Number(r.amount), count: Number(r.count) })), today);
+  const channels = await db.select({ id: paymentChannelsTable.id, name: paymentChannelsTable.name, code: paymentChannelsTable.code }).from(paymentChannelsTable).orderBy(paymentChannelsTable.id);
+  const nameOf = new Map(channels.map(c => [c.id, c]));
+  res.json({
+    today, buckets: AGING_BUCKETS.map(b => ({ key: b.key, label: b.label })),
+    channels: aging.map(a => ({ ...a, name: nameOf.get(a.channelId)?.name ?? `通路 ${a.channelId}`, code: nameOf.get(a.channelId)?.code ?? null })),
+  });
 });
 
 async function readChannel(body: any): Promise<Record<string, unknown>> {
@@ -200,6 +225,93 @@ router.post("/integrations/channels/:id/payouts/preview", async (req, res): Prom
     // 來源網站回報的手續費跟這次實際扣的差很多時提醒一下
     feeWarnings: plan.matched.filter(m => m.expectedFee !== null && Math.abs(m.expectedFee - m.fee) > 1).slice(0, 20).map(m => ({ ref: m.ref, expected: m.expectedFee, actual: m.fee })),
   });
+});
+
+/** 上傳的報表內容：前端把 Excel 讀成二維表格（rows），CSV 直接送文字（text） */
+function readReportGrid(body: any): string[][] {
+  if (Array.isArray(body?.rows)) {
+    return body.rows.slice(0, 20000).map((row: unknown) => (Array.isArray(row) ? row.slice(0, 80).map(cell => (cell === null || cell === undefined ? "" : String(cell).slice(0, 300))) : []));
+  }
+  return typeof body?.text === "string" ? reportGridFromText(body.text.slice(0, 5_000_000)).slice(0, 20000) : [];
+}
+function readReportMapping(value: any): ReportMapping | null {
+  if (!value || typeof value !== "object") return null;
+  const mapping: ReportMapping = {};
+  if (Number.isInteger(value.headerRow)) mapping.headerRow = value.headerRow;
+  if (value.columns && typeof value.columns === "object") {
+    mapping.columns = {};
+    for (const field of REPORT_FIELDS) {
+      if (!(field in value.columns)) continue;
+      const index = value.columns[field];
+      mapping.columns[field as ReportField] = index === null || index === "" || !Number.isInteger(Number(index)) ? null : Number(index);
+    }
+  }
+  return mapping;
+}
+
+/**
+ * 上傳通路的撥款報表來試算：讀欄位、逐列對到還沒撥款的欠款，把對上的、對不上的、帳上有但報表沒有的都列出來。
+ * 不寫入任何東西。使用者確認後，前端把這裡回的 lines 交給原本的「撥款沖銷」入帳（同一套檢查與分錄）。
+ */
+router.post("/integrations/channels/:id/payouts/import-preview", async (req, res): Promise<void> => {
+  const id = parseId(req.params.id);
+  if (!id) { res.status(400).json({ error: "通路編號不正確" }); return; }
+  const [channel] = await db.select({ id: paymentChannelsTable.id }).from(paymentChannelsTable).where(eq(paymentChannelsTable.id, id));
+  if (!channel) { res.status(404).json({ error: "找不到這個通路" }); return; }
+  const grid = readReportGrid(req.body);
+  if (grid.every(row => row.every(cell => cell.trim() === ""))) { res.status(400).json({ error: "這個檔案是空的，或讀不到內容" }); return; }
+  const parsed = parsePayoutReport(grid, readReportMapping(req.body?.mapping));
+  const layout = {
+    headerRow: parsed.headerRow, headers: parsed.headers, columns: parsed.columns, fieldLabels: REPORT_FIELD_LABELS,
+    skipped: parsed.skipped.slice(0, 100), skippedCount: parsed.skipped.length, summaryRows: parsed.summaryRows, warnings: parsed.warnings,
+  };
+  const columnProblem = reportColumnProblem(parsed);
+  // 找不到必要欄位：不是錯誤，回讀到的標題讓使用者在畫面上指定
+  if (columnProblem) { res.json({ ...layout, needMapping: true, columnProblem }); return; }
+
+  const payoutDates = reportPayoutDates(parsed.rows);
+  const reportDate = typeof req.body?.reportDate === "string" && payoutDates.some(d => d.date === req.body.reportDate) ? req.body.reportDate as string : null;
+  const rows = reportDate ? parsed.rows.filter(r => r.payoutDate === reportDate) : parsed.rows;
+  if (rows.length === 0) { res.json({ ...layout, needMapping: true, columnProblem: "標題列下面沒有讀到任何一筆明細。請確認欄位有沒有對錯，或檔案是不是只有標題" }); return; }
+  if (rows.length > 5000) { res.status(400).json({ error: `這份報表有 ${rows.length} 筆，一次最多沖 5,000 筆。請在通路後台縮小日期範圍後重新匯出${payoutDates.length > 1 ? "，或先選一個撥款日期" : ""}` }); return; }
+
+  const input = readPayout({ ...req.body, lines: [] });
+  const recon = reconcileReport(await openReceivables(db, id), rows, Number(input.extraFee?.amount ?? 0));
+  input.lines = recon.lines;
+  const { plan } = recon;
+  const rawBank = req.body?.bankAmount;
+  const bankGiven = rawBank !== null && rawBank !== undefined && rawBank !== "" && Number.isFinite(input.bankAmount);
+  res.json({
+    ...layout, needMapping: false, payoutDates, reportDate, lines: recon.lines,
+    matched: recon.matched, problems: plan.problems, unmatched: recon.unmatched,
+    notInReport: recon.notInReport, notInReportCount: recon.notInReportCount, notInReportAmount: recon.notInReportAmount,
+    laterCount: recon.laterCount, laterAmount: recon.laterAmount, totals: recon.totals,
+    gross: plan.gross, fee: plan.fee, extraFee: plan.extraFee, net: plan.net,
+    balanceProblem: plan.problems.length === 0 && bankGiven ? payoutBalanceProblem(plan, input.bankAmount) : null,
+    inputProblem: payoutInputProblem(input) ?? (bankGiven ? null : "請填銀行實際入帳的金額（存摺上的數字）"),
+    feeWarnings: recon.matched.filter(m => m.feeDiff !== null && Math.abs(m.feeDiff) > 1).slice(0, 20).map(m => ({ ref: m.ref, expected: m.expectedFee, actual: m.fee })),
+  });
+});
+
+/**
+ * 向綠界抓這段撥款日期的對帳檔，回 CSV 文字給畫面。
+ * 只抓檔、不入帳：畫面拿到後走跟「上傳報表」一樣的試算（import-preview），確認後才入帳。
+ */
+router.post("/integrations/channels/:id/payouts/ecpay-fetch", async (req, res): Promise<void> => {
+  const id = parseId(req.params.id);
+  if (!id) { res.status(400).json({ error: "通路編號不正確" }); return; }
+  const from = String(req.body?.from ?? ""), to = String(req.body?.to ?? "");
+  const rangeProblem = reconRangeProblem(from, to);
+  if (rangeProblem) { res.status(400).json({ error: rangeProblem }); return; }
+  const [channel] = await db.select({ id: paymentChannelsTable.id }).from(paymentChannelsTable).where(eq(paymentChannelsTable.id, id));
+  if (!channel) { res.status(404).json({ error: "找不到這個通路" }); return; }
+  try {
+    const file = await fetchEcpayRecon(await tenantEcpayPaymentConfig(), from, to);
+    res.json({ fileName: `綠界對帳檔 ${from}～${to}`, text: file.text, dataRows: file.dataRows });
+  } catch (err: any) {
+    if (!/[㐀-鿿]/.test(err?.message || "")) logger.warn({ err: err?.message, channelId: id }, "ecpay recon fetch failed");
+    res.status(400).json({ error: userMessage(err, "沒有抓到綠界的對帳檔，請稍後再試") });
+  }
 });
 
 router.post("/integrations/channels/:id/payouts", async (req, res): Promise<void> => {

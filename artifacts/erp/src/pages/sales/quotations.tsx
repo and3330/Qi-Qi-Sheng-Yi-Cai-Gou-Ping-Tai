@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useMemo, useEffect } from "react";
 import { selectableDepartments, selectableProjects, departmentLabel, projectPickerLabel } from "@/lib/select-options";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -61,6 +62,7 @@ function getMonthRange() {
 }
 
 export default function QuotationsPage() {
+  useCustomerAliases();
   const searchParams = useSearch();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -196,7 +198,7 @@ export default function QuotationsPage() {
       if (templateFilter && (q.template || "") !== templateFilter) return false;
       if (searchQ) {
         const s = searchQ.toLowerCase();
-        if (!((q.quotationNumber || "").toLowerCase().includes(s) || (q.customerName || "").toLowerCase().includes(s))) return false;
+        if (!((q.quotationNumber || "").toLowerCase().includes(s) || customerHit(q.customerName, s))) return false;
       }
       return true;
     });
@@ -243,7 +245,7 @@ export default function QuotationsPage() {
     onSuccess: (data: any) => {
       qc.invalidateQueries({ queryKey: ["/erp-api/quotations"] });
       qc.invalidateQueries({ queryKey: ["/erp-api/sales-orders"] });
-      toast({ title: "轉單成功", description: data?.message || "已建立銷售訂單" });
+      toast({ title: "轉單成功", description: data?.message || "已建立銷貨單" });
     },
     onError: (e: Error) => toast({ title: "轉單失敗", description: e.message, variant: "destructive" }),
   });
@@ -605,7 +607,7 @@ export default function QuotationsPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-muted-foreground">項目 {i + 1}</span>
                       {items.length > 1 && (
-                        <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(i)}>
+                        <Button variant="ghost" size="sm" className="h-11 w-11 md:h-7 md:w-7 p-0 text-red-500" onClick={() => removeItem(i)} aria-label={`刪除項目 ${i + 1}`}>
                           <Trash2 size={14} />
                         </Button>
                       )}
@@ -706,7 +708,7 @@ export default function QuotationsPage() {
                         </td>
                         <td className="px-1 py-1.5">
                           {items.length > 1 && (
-                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(i)}>
+                            <Button variant="ghost" size="sm" className="h-11 w-11 md:h-7 md:w-7 p-0 text-red-500" onClick={() => removeItem(i)} aria-label={`刪除項目 ${i + 1}`}>
                               <Trash2 size={14} />
                             </Button>
                           )}
@@ -864,7 +866,7 @@ export default function QuotationsPage() {
                             <Button
                               variant="ghost" size="sm" className="h-7 px-2 text-xs text-primary"
                               disabled={convertMut.isPending}
-                              onClick={() => { if (confirm(`確定將報價單 ${q.quotationNumber} 轉為銷售訂單？`)) convertMut.mutate(q.id); }}
+                              onClick={() => { if (confirm(`確定將報價單 ${q.quotationNumber} 轉為銷貨單？`)) convertMut.mutate(q.id); }}
                             >
                               <ArrowRight size={14} className="mr-1" />轉訂單
                             </Button>

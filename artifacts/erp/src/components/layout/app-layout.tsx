@@ -7,6 +7,9 @@ import { useDemoMode } from "@/hooks/use-demo-mode";
 import { useMobileTableCards } from "@/hooks/use-mobile-table-cards";
 import { usePagePermissions } from "@/hooks/use-page-permissions";
 import { RefreshCw } from "lucide-react";
+import { useAuth } from "@/contexts/auth-context";
+import { adminApi } from "@/lib/api";
+import { SubscriptionBanner } from "./subscription-banner";
 
 interface LayoutContextValue {
   sidebarCollapsed: boolean;
@@ -23,6 +26,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const mainRef = useRef<HTMLElement | null>(null);
   const { pullDistance, refreshing, triggered } = usePullToRefresh(mainRef);
   const demoMode = useDemoMode();
+  const { user } = useAuth();
   useMobileTableCards();
   // 沒有權限的動作，按鈕直接不顯示（樣式在 index.css 的「依權限隱藏按鈕」）
   const permissions = usePagePermissions();
@@ -45,6 +49,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <LayoutContext.Provider value={{ sidebarCollapsed, setSidebarCollapsed }}>
       <div className="flex flex-col h-[100dvh] bg-background overflow-hidden overscroll-none" data-testid="app-layout">
+        <SubscriptionBanner />
+        {user?.impersonatedBy && (
+          <div className="shrink-0 bg-rose-600 text-white text-xs md:text-sm font-medium py-1.5 px-3 pt-[max(0.375rem,env(safe-area-inset-top))] flex items-center justify-center gap-3" data-print-hide data-testid="banner-impersonating">
+            <span>你（{user.impersonatedBy.displayName || user.impersonatedBy.username}）正在用「{user.displayName || user.username}」的帳號看畫面，做的修改會算在他名下</span>
+            <button
+              className="shrink-0 rounded bg-white/95 text-rose-700 px-2.5 py-0.5 font-semibold hover:bg-white"
+              onClick={async () => { try { await adminApi.stopImpersonating(); } finally { window.location.assign(import.meta.env.BASE_URL); } }}
+              data-testid="button-stop-impersonating"
+            >結束，回到我的帳號</button>
+          </div>
+        )}
         {demoMode && (
           <div className="shrink-0 bg-amber-500 text-white text-center text-xs md:text-sm font-medium py-1.5 px-3 pt-[max(0.375rem,env(safe-area-inset-top))]">
             展示環境 — 所有資料皆為虛構，每日凌晨自動重置

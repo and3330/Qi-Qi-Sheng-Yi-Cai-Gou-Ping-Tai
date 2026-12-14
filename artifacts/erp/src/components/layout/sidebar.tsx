@@ -25,7 +25,7 @@ import {
   Crown, BadgePercent, Activity, LineChart
 } from "lucide-react";
 
-import { HR_ROLES, FINANCE_ROLES, PAYROLL_ROLES, SYSTEM_ADMIN_ROLES, ROLE_EMPLOYEE } from "@/lib/roles";
+import { HR_ROLES, FINANCE_ROLES, LEGACY_VIEW_ROLES, PAYROLL_ROLES, SYSTEM_ADMIN_ROLES, ROLE_EMPLOYEE, ROLE_LABELS } from "@/lib/roles";
 import { useMenuAllowed } from "@/hooks/use-menu-allowed";
 
 export interface NavChild {
@@ -52,7 +52,51 @@ export interface NavGroup {
   groupIcon: React.ReactNode;
   items: NavItem[];
   roles?: readonly string[];
+  /** 這一區在選單上的代表色 */
+  tone?: NavTone;
 }
+
+export type NavTone = "sky" | "emerald" | "amber" | "violet";
+
+/** 每一區一個顏色：區塊底色、標題、圖示、選到的項目都跟著這個顏色走（class 要寫完整，Tailwind 才掃得到） */
+export const NAV_TONES: Record<NavTone, { block: string; chip: string; title: string; icon: string; hover: string; active: string; rail: string }> = {
+  sky: {
+    block: "bg-sky-500/[0.08] ring-sky-600/10 dark:bg-sky-400/[0.08] dark:ring-sky-300/10",
+    chip: "bg-sky-700 text-white dark:bg-sky-500 dark:text-sky-950",
+    title: "text-sky-900 dark:text-sky-100",
+    icon: "text-sky-700 dark:text-sky-300",
+    hover: "hover:bg-sky-600/10 dark:hover:bg-sky-300/10",
+    active: "bg-sky-700 text-white shadow-sm dark:bg-sky-500 dark:text-sky-950",
+    rail: "border-sky-600/25 dark:border-sky-300/25",
+  },
+  emerald: {
+    block: "bg-emerald-500/[0.08] ring-emerald-600/10 dark:bg-emerald-400/[0.08] dark:ring-emerald-300/10",
+    chip: "bg-emerald-700 text-white dark:bg-emerald-500 dark:text-emerald-950",
+    title: "text-emerald-900 dark:text-emerald-100",
+    icon: "text-emerald-700 dark:text-emerald-300",
+    hover: "hover:bg-emerald-600/10 dark:hover:bg-emerald-300/10",
+    active: "bg-emerald-700 text-white shadow-sm dark:bg-emerald-500 dark:text-emerald-950",
+    rail: "border-emerald-600/25 dark:border-emerald-300/25",
+  },
+  amber: {
+    block: "bg-amber-500/[0.10] ring-amber-600/10 dark:bg-amber-400/[0.08] dark:ring-amber-300/10",
+    chip: "bg-amber-700 text-white dark:bg-amber-500 dark:text-amber-950",
+    title: "text-amber-900 dark:text-amber-100",
+    icon: "text-amber-700 dark:text-amber-300",
+    hover: "hover:bg-amber-600/10 dark:hover:bg-amber-300/10",
+    active: "bg-amber-700 text-white shadow-sm dark:bg-amber-500 dark:text-amber-950",
+    rail: "border-amber-600/25 dark:border-amber-300/25",
+  },
+  violet: {
+    block: "bg-violet-500/[0.07] ring-violet-600/10 dark:bg-violet-400/[0.08] dark:ring-violet-300/10",
+    chip: "bg-violet-600 text-white dark:bg-violet-400 dark:text-violet-950",
+    title: "text-violet-900 dark:text-violet-100",
+    icon: "text-violet-600 dark:text-violet-300",
+    hover: "hover:bg-violet-600/10 dark:hover:bg-violet-300/10",
+    active: "bg-violet-600 text-white shadow-sm dark:bg-violet-400 dark:text-violet-950",
+    rail: "border-violet-600/25 dark:border-violet-300/25",
+  },
+};
 
 export const topLevelNavs: NavItem[] = [
   {
@@ -68,12 +112,13 @@ export const topLevelNavs: NavItem[] = [
       { label: "AI 客訴分類", path: "/ai/complaint-classify", icon: <MessageSquare size={16} /> },
       { label: "AI 商品描述", path: "/ai/product-description", icon: <Package size={16} /> },
     ],
-  }
+  },
 ];
 
 export const navGroups: NavGroup[] = [
   {
     groupLabel: "進銷存系統",
+    tone: "sky",
     groupIcon: <Boxes size={14} />,
     items: [
       {
@@ -87,10 +132,11 @@ export const navGroups: NavGroup[] = [
         label: "銷售管理", icon: <ShoppingCart size={18} />,
         children: [
           { label: "客戶", path: "/sales/customers", icon: <UserPlus size={16} /> },
-          { label: "銷售訂單", path: "/sales/orders", icon: <ClipboardList size={16} /> },
+          { label: "銷貨單", path: "/sales/orders", icon: <ClipboardList size={16} /> },
           { label: "快速錄單", path: "/sales/quick-entry", icon: <FileSpreadsheet size={16} /> },
           { label: "出貨單", path: "/sales/delivery-notes", icon: <PackageCheck size={16} /> },
           { label: "銷貨退回", path: "/sales/returns", icon: <RotateCcw size={16} /> },
+          { label: "代課代收代付", path: "/sales/substitutes", icon: <GraduationCap size={16} /> },
           { label: "銷售發票", path: "/sales/invoices", icon: <Receipt size={16} /> },
         ]
       },
@@ -182,6 +228,7 @@ export const navGroups: NavGroup[] = [
   },
   {
     groupLabel: "人事管理",
+    tone: "emerald",
     groupIcon: <Users size={14} />,
     items: [
       {
@@ -217,6 +264,7 @@ export const navGroups: NavGroup[] = [
   },
   {
     groupLabel: "財務管理",
+    tone: "amber",
     groupIcon: <Landmark size={14} />,
     items: [
       {
@@ -228,23 +276,23 @@ export const navGroups: NavGroup[] = [
           { label: "催款", path: "/accounting/dunning", icon: <AlertTriangle size={16} />, roles: FINANCE_ROLES },
           { label: "代墊款與借款", path: "/accounting/advances", icon: <Banknote size={16} />, roles: FINANCE_ROLES },
           { label: "預算", path: "/accounting/budgets", icon: <PieChart size={16} />, roles: FINANCE_ROLES },
-          { label: "日記帳", path: "/accounting/journal", icon: <FileText size={16} /> },
-          { label: "發票總表", path: "/accounting/invoices", icon: <Receipt size={16} /> },
-          { label: "營業稅申報", path: "/accounting/vat-report", icon: <FileSpreadsheet size={16} /> },
+          { label: "傳票管理（會計交易處理）", path: "/accounting/journal", icon: <FileText size={16} />, roles: FINANCE_ROLES },
+          { label: "發票總表", path: "/accounting/invoices", icon: <Receipt size={16} />, roles: FINANCE_ROLES },
+          { label: "營業稅申報", path: "/accounting/vat-report", icon: <FileSpreadsheet size={16} />, roles: FINANCE_ROLES },
           { label: "會計客戶", path: "/accounting/customers", icon: <Contact size={16} /> },
         ]
       },
       {
         label: "收付款", icon: <HandCoins size={18} />,
         children: [
-          { label: "收款單", path: "/accounting/receipts", icon: <Banknote size={16} /> },
-          { label: "付款單", path: "/accounting/payments", icon: <CreditCard size={16} /> },
+          { label: "收款單", path: "/accounting/receipts", icon: <Banknote size={16} />, roles: FINANCE_ROLES },
+          { label: "付款單", path: "/accounting/payments", icon: <CreditCard size={16} />, roles: FINANCE_ROLES },
           { label: "收付款單模板", path: "/accounting/voucher-templates", icon: <CreditCard size={16} />, roles: FINANCE_ROLES },
           { label: "我的申請", path: "/hr/my-requests", icon: <Send size={16} /> },
-          { label: "付款申請", path: "/accounting/payment-requests", icon: <Send size={16} /> },
+          { label: "付款申請", path: "/accounting/payment-requests", icon: <Send size={16} />, roles: FINANCE_ROLES },
           { label: "員工請款單", path: "/accounting/reimbursement", icon: <HandCoins size={16} /> },
           { label: "AI 草稿待確認", path: "/accounting/ai-drafts", icon: <Sparkles size={16} />, roles: FINANCE_ROLES },
-          { label: "銀行對帳", path: "/accounting/bank-reconciliation", icon: <Landmark size={16} /> },
+          { label: "銀行對帳", path: "/accounting/bank-reconciliation", icon: <Landmark size={16} />, roles: FINANCE_ROLES },
           { label: "應收帳款總覽", path: "/accounting/receivables", icon: <DollarSign size={16} />, roles: FINANCE_ROLES },
         ]
       },
@@ -265,8 +313,8 @@ export const navGroups: NavGroup[] = [
         singleEntry: true,
         hubPath: "/reports",
         children: [
-          { label: "損益表", path: "/accounting/income-statement", icon: <PieChart size={16} /> },
-          { label: "資產負債表", path: "/accounting/balance-sheet", icon: <Scale size={16} /> },
+          { label: "損益表", path: "/accounting/income-statement", icon: <PieChart size={16} />, roles: FINANCE_ROLES },
+          { label: "資產負債表", path: "/accounting/balance-sheet", icon: <Scale size={16} />, roles: FINANCE_ROLES },
           { label: "現金流量表", path: "/reports/cash-flow", icon: <TrendingUp size={16} />, roles: FINANCE_ROLES },
           { label: "試算表", path: "/reports/trial-balance", icon: <Scale size={16} />, roles: FINANCE_ROLES },
           { label: "會計帳簿", path: "/reports/books", icon: <BookOpen size={16} />, roles: FINANCE_ROLES },
@@ -278,6 +326,7 @@ export const navGroups: NavGroup[] = [
           { label: "應付帳齡", path: "/reports/ap-aging", icon: <AlertTriangle size={16} />, roles: FINANCE_ROLES },
           { label: "預算vs實際", path: "/reports/budget-vs-actual", icon: <DollarSign size={16} />, roles: FINANCE_ROLES },
           { label: "銷售分析", path: "/reports/sales-analysis", icon: <ShoppingCart size={16} /> },
+          { label: "成長分析", path: "/reports/growth", icon: <LineChart size={16} />, roles: FINANCE_ROLES },
           { label: "毛利分析", path: "/reports/gross-margin", icon: <TrendingUp size={16} /> },
           { label: "採購分析", path: "/reports/purchase-analysis", icon: <ShoppingBag size={16} /> },
           { label: "庫存狀況", path: "/reports/inventory-status", icon: <Boxes size={16} /> },
@@ -290,6 +339,7 @@ export const navGroups: NavGroup[] = [
   },
   {
     groupLabel: "系統設定",
+    tone: "violet",
     groupIcon: <Settings size={14} />,
     items: [
       {
@@ -342,9 +392,10 @@ export const navGroups: NavGroup[] = [
   },
 ];
 
-const employeeNavGroups: NavGroup[] = [
+export const employeeNavGroups: NavGroup[] = [
   {
     groupLabel: "員工自助",
+    tone: "emerald",
     groupIcon: <Users size={14} />,
     items: [
       { label: "打卡系統", path: "/hr/clock-in", icon: <Clock size={18} /> },
@@ -503,7 +554,7 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
             <img src={`${import.meta.env.BASE_URL}logo.png`} alt="七期生醫" className="w-8 h-8 object-contain" />
             <span className="font-semibold text-sidebar-foreground text-lg">企業管理系統</span>
           </Link>
-          <button onClick={onClose} className="lg:hidden p-1 rounded hover:bg-sidebar-accent">
+          <button onClick={onClose} aria-label="關閉選單" className="lg:hidden p-1 rounded hover:bg-sidebar-accent">
             <X size={20} className="text-sidebar-foreground" />
           </button>
         </div>
@@ -589,62 +640,68 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
             </div>
           ))}
 
-          {filteredNavGroups.map((group) => (
-            <div key={group.groupLabel} className="pt-3">
+          {filteredNavGroups.map((group) => {
+            const tone = NAV_TONES[group.tone ?? "sky"];
+            const open = !collapsedGroups[group.groupLabel];
+            return (
+            <div key={group.groupLabel} className="pt-2" data-testid={`nav-group-${group.groupLabel}`}>
+              <div className={`rounded-xl p-1.5 ring-1 ring-inset ${tone.block}`}>
               <button
                 onClick={() => toggleGroup(group.groupLabel)}
-                className="flex items-center gap-2 px-3 py-1.5 w-full text-left"
+                aria-expanded={open}
+                className={`flex items-center gap-2.5 px-1.5 py-1.5 w-full text-left rounded-lg transition-colors ${tone.hover}`}
               >
-                {group.groupIcon}
-                <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex-1">
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${tone.chip}`}>{group.groupIcon}</span>
+                <span className={`text-[13px] font-semibold tracking-wide flex-1 ${tone.title}`}>
                   {group.groupLabel}
                 </span>
-                {collapsedGroups[group.groupLabel]
-                  ? <ChevronRight size={12} className="text-muted-foreground" />
-                  : <ChevronDown size={12} className="text-muted-foreground" />
+                {open
+                  ? <ChevronDown size={14} className={tone.icon} />
+                  : <ChevronRight size={14} className={tone.icon} />
                 }
               </button>
 
-              {!collapsedGroups[group.groupLabel] && (
+              {open && (
                 <div className="mt-1 space-y-0.5">
-                  {group.items.map((item) => (
+                  {group.items.map((item) => {
+                    const linkActive = !!item.path && (((item as { activePaths?: string[] }).activePaths ?? [item.path]).some((p) => isActive(p)));
+                    return (
                     <div key={item.label}>
                       {item.path ? (
                         <Link
                           href={item.path}
                           onClick={onClose}
-                          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                            (((item as { activePaths?: string[] }).activePaths ?? [item.path]).some((p) => isActive(p)))
-                              ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                              : "text-sidebar-foreground hover:bg-sidebar-accent"
+                          className={`flex items-center gap-3 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+                            linkActive ? tone.active : `text-sidebar-foreground ${tone.hover}`
                           }`}
                         >
-                          {item.icon}
+                          <span className={linkActive ? "" : tone.icon}>{item.icon}</span>
                           {item.label}
                         </Link>
                       ) : (
                         <>
                           <button
                             onClick={() => toggleExpand(item.label)}
-                            className="flex items-center justify-between w-full px-3 py-2 rounded-lg text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+                            aria-expanded={!!expanded[item.label]}
+                            className={`flex items-center justify-between w-full px-2.5 py-2 rounded-lg text-sm font-medium text-sidebar-foreground transition-colors ${tone.hover}`}
                           >
                             <div className="flex items-center gap-3">
-                              {item.icon}
+                              <span className={tone.icon}>{item.icon}</span>
                               {item.label}
                             </div>
-                            {expanded[item.label] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                            {expanded[item.label] ? <ChevronDown size={14} className="opacity-60" /> : <ChevronRight size={14} className="opacity-60" />}
                           </button>
                           {expanded[item.label] && item.children && (
-                            <div className="ml-4 mt-1 space-y-0.5">
+                            <div className={`ml-[1.35rem] mt-0.5 mb-1 space-y-0.5 border-l pl-2 ${tone.rail}`}>
                               {item.children.map((child) => (
                                 <Link
                                   key={child.path}
                                   href={child.path}
                                   onClick={onClose}
-                                  className={`flex items-center gap-3 px-3 py-1.5 rounded-md text-sm transition-colors ${
+                                  className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-sm transition-colors ${
                                     isActive(child.path)
-                                      ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                                      : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                                      ? tone.active
+                                      : `text-sidebar-foreground/75 hover:text-sidebar-foreground ${tone.hover}`
                                   }`}
                                 >
                                   {child.icon}
@@ -656,11 +713,14 @@ export function Sidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => v
                         </>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
+              </div>
             </div>
-          ))}
+            );
+          })}
         </nav>
       </aside>
     </>
@@ -745,7 +805,7 @@ export function TopBar({ onMenuClick }: { onMenuClick: () => void }) {
       <button onClick={() => setSearchOpen(true)} aria-label="搜尋" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:bg-accent touch-manipulation md:hidden" data-testid="button-mobile-search">
         <Search size={20} />
       </button>
-      <button onClick={onMenuClick} className="hidden md:block lg:hidden p-2 rounded-md hover:bg-accent">
+      <button onClick={onMenuClick} aria-label="開啟選單" className="hidden md:block lg:hidden p-2 rounded-md hover:bg-accent">
         <Menu size={20} />
       </button>
       <button
@@ -825,12 +885,13 @@ export function TopBar({ onMenuClick }: { onMenuClick: () => void }) {
             </button>
             <div className="hidden sm:flex flex-col leading-tight">
               <span className="text-xs font-medium">{user.displayName}</span>
-              <span className="text-[10px] text-muted-foreground" title={`版本 ${APP_VERSION.version}`} data-testid="text-app-version">{user.role}<span className="hidden lg:inline">・{APP_VERSION.version}</span></span>
+              <span className="text-[10px] text-muted-foreground" title={`版本 ${APP_VERSION.version}`} data-testid="text-app-version">{user.customRole?.name || ROLE_LABELS[user.role] || user.role}<span className="hidden lg:inline">・{APP_VERSION.version}</span></span>
             </div>
             <button
               onClick={() => logout()}
               className="hidden md:block p-2 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground"
               title="登出"
+              aria-label="登出"
               data-testid="button-logout"
             >
               <LogOut size={16} />

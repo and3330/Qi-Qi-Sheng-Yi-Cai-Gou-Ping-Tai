@@ -349,7 +349,7 @@ export default function OrderTemplatesPage() {
                 data-testid="select-template-applies-to"
               >
                 <option value="both">銷售與採購都可以用</option>
-                <option value="sales">只用在銷售（報價單、銷售訂單）</option>
+                <option value="sales">只用在銷售（報價單、銷貨單）</option>
                 <option value="purchase">只用在採購訂單</option>
               </select>
             </div>

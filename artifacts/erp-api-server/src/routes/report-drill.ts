@@ -64,7 +64,8 @@ async function hrReportDenial(req: any, reportPath: string): Promise<{ status: n
 const SALARY_FIELDS: Record<string, (s: typeof salarySlipsTable.$inferSelect) => number> = {
   gross: s => s.grossSalary, net: s => s.netSalary, deductions: s => s.totalDeductions,
   laborInsEmployer: s => s.laborInsuranceEmployer, healthInsEmployer: s => s.healthInsuranceEmployer, pensionEmployer: s => s.pensionEmployer,
-  employer: s => s.laborInsuranceEmployer + s.healthInsuranceEmployer + s.pensionEmployer,
+  otherEmployer: s => s.occupationalInsuranceEmployer + s.wageArrearsFundEmployer + s.supplementaryPremiumEmployer,
+  employer: s => s.laborInsuranceEmployer + s.healthInsuranceEmployer + s.pensionEmployer + s.occupationalInsuranceEmployer + s.wageArrearsFundEmployer + s.supplementaryPremiumEmployer,
 };
 const ATTENDANCE_METRICS = ["present", "absent", "late", "lateMinutes", "earlyLeave", "hours", "overtime", "employees"] as const;
 type AttendanceMetric = (typeof ATTENDANCE_METRICS)[number];

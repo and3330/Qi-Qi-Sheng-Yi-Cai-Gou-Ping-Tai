@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import {pgTable, text, serial, timestamp, integer, numeric, uniqueIndex } from "drizzle-orm/pg-core";
+import {pgTable, text, serial, timestamp, integer, numeric, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { assetCategoriesTable } from "./asset-categories";
@@ -28,6 +28,8 @@ export const assetsTable = pgTable("assets", {
   disposalDate: text("disposal_date"),
   disposalAmount: numeric("disposal_amount", { precision: 14, scale: 2 }),
   remarks: text("remarks"),
+  // 跟 ICTA PRO 租借連動的用品（桌遊）：那邊的狀態、數量、誰借走、上次同步時間（沒連動的資產是空的）
+  ictaRental: jsonb("icta_rental"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => [

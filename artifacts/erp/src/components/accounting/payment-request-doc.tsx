@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, useEffect } from "react";
 import { departmentLabel, projectPickerLabel, selectableDepartments, selectableProjects } from "@/lib/select-options";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/badge";
@@ -177,6 +177,15 @@ export function PaymentRequestView({ request, source, attachmentsEditable = fals
 const emptyLine = { summary: "", amount: "" };
 /** 跟 Ecount 一樣，表格一開始就有三行空白可以直接打；沒填的空白行送出時會略過 */
 const START_ROWS = 3;
+/** 記住上次報帳用的專案和部門（只存在這台裝置的瀏覽器） */
+const LAST_CHOICE_KEY = "erp-last-request-choice";
+function readLastChoice(): { projectId: string; departmentId: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAST_CHOICE_KEY) || "null");
+    return { projectId: typeof saved?.projectId === "string" ? saved.projectId : "", departmentId: typeof saved?.departmentId === "string" ? saved.departmentId : "" };
+  } catch { return { projectId: "", departmentId: "" }; }
+}
+
 const emptyForm = () => ({ payee: null as PayeeChoice | null, category: "專案雜費", projectId: "", departmentId: "", requestDate: todayText(), memo: "", lines: Array.from({ length: START_ROWS }, () => ({ ...emptyLine })), dueDate: "", paymentMethod: "", bankAccount: "", invoiceId: "" });
 
 /**
@@ -210,6 +219,17 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
   const projects = selectableProjects(options?.projects ?? [], form.projectId);
   const projectOptions = [...projects.filter(p => !p.parentId).flatMap(parent => [parent, ...projects.filter(c => c.parentId === parent.id)]), ...projects.filter(p => p.parentId && !projects.some(x => x.id === p.parentId))];
 
+  // 員工報帳最常見的情況先幫忙帶好：付給自己、上次用的專案和部門（財務開單對象不固定，不預帶）
+  useEffect(() => {
+    if (!open || !options || finance) return;
+    const last = readLastChoice();
+    setForm(f => {
+      if (f.payee || f.projectId || f.departmentId) return f;
+      const project = last.projectId && (options.projects ?? []).some(p => String(p.id) === last.projectId) ? last.projectId : "";
+      return { ...f, payee: myName ? { name: myName, kind: "self" } as PayeeChoice : null, projectId: project, departmentId: project ? last.departmentId : "" };
+    });
+  }, [open, options, finance, myName]);
+
   const reset = () => { setForm(emptyForm()); setFiles([]); };
   /** 已經填了東西：按「重新輸入」前先問一次 */
   const dirty = !!(form.payee || form.projectId || form.departmentId || form.memo || form.invoiceId || form.dueDate || form.paymentMethod || form.bankAccount || files.length || form.lines.some(l => l.summary || l.amount));
@@ -221,6 +241,7 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
 
   const submit = async () => {
     if (!form.projectId) { toast({ title: "請選擇專案", description: "每一筆支出都要歸屬到專案", variant: "destructive" }); return; }
+    if (!form.departmentId) { toast({ title: "請選擇部門", description: "每一筆支出都要歸屬到部門", variant: "destructive" }); return; }
     if (!form.payee && !invoice) { toast({ title: "請選擇付給誰", description: "一張付款申請只能付給一個對象；自己先墊的錢請選「付給我自己」", variant: "destructive" }); return; }
     setSaving(true);
     try {
@@ -246,6 +267,7 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
           ...(finance ? { dueDate: form.dueDate || undefined, paymentMethod: form.paymentMethod || undefined, bankAccount: form.bankAccount || undefined } : {}),
         });
       }
+      try { localStorage.setItem(LAST_CHOICE_KEY, JSON.stringify({ projectId: form.projectId, departmentId: form.departmentId })); } catch { /* 存不了不影響送單 */ }
       // 單已經送出；照片另外傳，傳失敗也不影響這張單，可以到單裡補
       let uploadNote = "";
       if (files.length > 0) {
@@ -296,9 +318,9 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
                 {projectOptions.map(p => <option key={p.id} value={p.id}>{p.parentId ? "　└ " : ""}{projectPickerLabel(p)}</option>)}
               </select>
             </DocFormRow>
-            <DocFormRow label="部門" htmlFor="req-dept">
-              <select id="req-dept" className={selectClass} value={form.departmentId} onChange={e => setForm(f => ({ ...f, departmentId: e.target.value }))}>
-                <option value="">（不指定）</option>
+            <DocFormRow label="部門" htmlFor="req-dept" required>
+              <select id="req-dept" className={selectClass} value={form.departmentId} onChange={e => setForm(f => ({ ...f, departmentId: e.target.value }))} required aria-required="true" data-testid="select-request-department">
+                <option value="">請選擇這筆錢算哪個部門</option>
                 {selectableDepartments(options?.departments ?? [], form.departmentId).map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
               </select>
             </DocFormRow>
@@ -381,7 +403,7 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             {!invoice ? <Button type="button" variant="outline" className="min-h-10" onClick={() => setForm(f => ({ ...f, lines: [...f.lines, { ...emptyLine }] }))} data-testid="button-add-request-line"><Plus className="h-4 w-4 mr-1" />加一行</Button> : <span />}
-            <p className="text-xs text-muted-foreground">一行一筆：摘要、金額。每一行的摘要會原樣顯示在日記帳；沒填的空白行不會送出。</p>
+            <p className="text-xs text-muted-foreground">一行一筆：摘要、金額。每一行的摘要會原樣顯示在會計交易處理；沒填的空白行不會送出。</p>
           </div>
         </div>
     </DocWindow>

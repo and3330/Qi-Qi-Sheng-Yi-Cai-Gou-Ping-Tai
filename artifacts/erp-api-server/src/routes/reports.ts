@@ -11,6 +11,7 @@ import { eq, lte, gte, and, ne, or, lt, gt, desc, sql, inArray, type SQL } from 
 import { requireAuth, requireRole } from "../middleware/require-auth";
 import { finiteReportNumber, ReportDataIntegrityError, safeJournalLines, validateReportQuery } from "./report-guards";
 import { machineOnly } from "../lib/api-key-user";
+import { loadBudgetMonthlyReport } from "../lib/budget-data";
 
 const router: IRouter = Router();
 router.use("/reports", requireAuth);
@@ -824,7 +825,8 @@ router.get("/reports/general-ledger", ...financeReportAccess, async (req, res): 
   });
 });
 
-router.get("/reports/ar-aging", async (req, res): Promise<void> => {
+// 帳齡跟畫面一樣只給財務看（以前只檢查有登入，業務、倉管直接打 API 就看得到全部客戶欠款）
+router.get("/reports/ar-aging", ...financeReportAccess, async (req, res): Promise<void> => {
   const today = todayTaipei();
   const invoices = await db.select().from(invoicesTable).where(
     and(eq(invoicesTable.invoiceType, "Sales"), ne(invoicesTable.status, "Paid"), ne(invoicesTable.status, "Cancelled"), ne(invoicesTable.status, "WrittenOff"))
@@ -885,7 +887,8 @@ router.get("/reports/ar-aging", async (req, res): Promise<void> => {
   res.json({ asOfDate: today, rows, summary });
 });
 
-router.get("/reports/ap-aging", async (req, res): Promise<void> => {
+// 帳齡跟畫面一樣只給財務看（以前只檢查有登入，業務、倉管直接打 API 就看得到全部客戶欠款）
+router.get("/reports/ap-aging", ...financeReportAccess, async (req, res): Promise<void> => {
   const today = todayTaipei();
   const invoices = await db.select().from(invoicesTable).where(
     and(eq(invoicesTable.invoiceType, "Purchase"), ne(invoicesTable.status, "Paid"), ne(invoicesTable.status, "Cancelled"))
@@ -929,6 +932,12 @@ router.get("/reports/ap-aging", async (req, res): Promise<void> => {
 });
 
 router.get("/reports/budget-vs-actual", ...financeReportAccess, async (req, res): Promise<void> => {
+  // 帶 year＝每月版（分月預算，可篩部門或專案）；不帶 year＝原本的部門／專案總表
+  if (req.query.year !== undefined) {
+    const monthly = await loadBudgetMonthlyReport(req.query);
+    res.status(monthly.status).json(monthly.body);
+    return;
+  }
   const { startDate, endDate, dimension } = req.query as { startDate?: string; endDate?: string; dimension?: string };
   const dim = dimension === "project" ? "project" : "department";
 
@@ -1000,13 +1009,12 @@ router.get("/reports/sales-analysis", async (req, res): Promise<void> => {
   const { startDate, endDate, groupBy } = req.query as { startDate?: string; endDate?: string; groupBy?: string };
   const dim = groupBy || "customer";
 
-  const conditions: SQL[] = [];
+  // 草稿、已取消的訂單不是業績，不算進來（跟經營分析的數字才對得起來）
+  const conditions: SQL[] = [sql`${salesOrdersTable.status} NOT IN ('Draft', 'Cancelled')`];
   if (startDate) conditions.push(gte(salesOrdersTable.orderDate, startDate));
   if (endDate) conditions.push(lte(salesOrdersTable.orderDate, endDate));
 
-  const orders = conditions.length > 0
-    ? await db.select().from(salesOrdersTable).where(and(...conditions))
-    : await db.select().from(salesOrdersTable);
+  const orders = await db.select().from(salesOrdersTable).where(and(...conditions));
 
   const customers = await db.select().from(customersTable);
   const customerMap = new Map(customers.map(c => [c.id, c]));
@@ -1549,7 +1557,7 @@ router.get("/reports/salary-summary", async (req, res): Promise<void> => {
   const byMonth: Record<string, {
     period: string; count: number; grossTotal: number; netTotal: number;
     laborInsEmp: number; laborInsEmpr: number; healthInsEmp: number; healthInsEmpr: number;
-    pensionEmpr: number; deductions: number;
+    pensionEmpr: number; otherEmpr: number; deductions: number;
   }> = {};
 
   for (const s of slips) {
@@ -1557,7 +1565,7 @@ router.get("/reports/salary-summary", async (req, res): Promise<void> => {
     if (!byMonth[key]) byMonth[key] = {
       period: key, count: 0, grossTotal: 0, netTotal: 0,
       laborInsEmp: 0, laborInsEmpr: 0, healthInsEmp: 0, healthInsEmpr: 0,
-      pensionEmpr: 0, deductions: 0,
+      pensionEmpr: 0, otherEmpr: 0, deductions: 0,
     };
     byMonth[key].count++;
     byMonth[key].grossTotal += s.grossSalary;
@@ -1567,6 +1575,8 @@ router.get("/reports/salary-summary", async (req, res): Promise<void> => {
     byMonth[key].healthInsEmp += s.healthInsuranceEmployee;
     byMonth[key].healthInsEmpr += s.healthInsuranceEmployer;
     byMonth[key].pensionEmpr += s.pensionEmployer;
+    // 職災保險、工資墊償基金、雇主補充保費
+    byMonth[key].otherEmpr += s.occupationalInsuranceEmployer + s.wageArrearsFundEmployer + s.supplementaryPremiumEmployer;
     byMonth[key].deductions += s.totalDeductions;
   }
 
@@ -1599,6 +1609,7 @@ router.get("/reports/salary-summary", async (req, res): Promise<void> => {
       laborInsEmployer: slips.reduce((s, r) => s + r.laborInsuranceEmployer, 0),
       healthInsEmployer: slips.reduce((s, r) => s + r.healthInsuranceEmployer, 0),
       pensionEmployer: slips.reduce((s, r) => s + r.pensionEmployer, 0),
+      otherEmployer: slips.reduce((s, r) => s + r.occupationalInsuranceEmployer + r.wageArrearsFundEmployer + r.supplementaryPremiumEmployer, 0),
     },
   });
 });

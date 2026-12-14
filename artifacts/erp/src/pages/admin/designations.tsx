@@ -12,9 +12,11 @@ import { useToast } from "@/hooks/use-toast";
 import { Pencil, Trash2 } from "lucide-react";
 import { adminApi, type Designation } from "@/lib/api";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
-import { BatchActionBar } from "@/components/shared/batch-action-bar";
+import { BatchActionBar, ACTIVE_BATCH_FIELD } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
 import { useAutoReloadKey } from "@/lib/auto-refresh";
+import { useListDepartments } from "@workspace/erp-api-client-react";
+import { selectableDepartments, departmentLabel } from "@/lib/select-options";
 
 export default function DesignationsPage() {
   const reloadKey = useAutoReloadKey();
@@ -24,6 +26,7 @@ export default function DesignationsPage() {
   const [editing, setEditing] = useState<Designation | null>(null);
   const [form, setForm] = useState({ title: "", description: "", departmentId: "" });
   const { toast } = useToast();
+  const { data: departments } = useListDepartments();
   const batch = useBatchSelection(designations);
 
   const load = async () => {
@@ -93,7 +96,7 @@ export default function DesignationsPage() {
           entityName="職稱"
           entityEndpoint="designations"
           ids={batch.ids}
-          batchFields={[]}
+          batchFields={[ACTIVE_BATCH_FIELD]}
           onClear={batch.clearSelection}
           onComplete={() => load()}
         />
@@ -161,6 +164,18 @@ export default function DesignationsPage() {
             <div>
               <Label htmlFor="title">職稱名稱 *</Label>
               <Input id="title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="例：資深工程師" />
+            </div>
+            <div>
+              <Label htmlFor="designation-department">所屬部門</Label>
+              <select
+                id="designation-department"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={form.departmentId}
+                onChange={(e) => setForm({ ...form, departmentId: e.target.value })}
+              >
+                <option value="">不限部門</option>
+                {selectableDepartments(departments, form.departmentId).map((d) => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
+              </select>
             </div>
             <div>
               <Label htmlFor="description">說明</Label>

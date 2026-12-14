@@ -9,9 +9,10 @@ import { db, runWithTenant, currentTenantId, currentTenantClient, aiActionsTable
 import { MAX_ACTIONS, NO_ACTIONS, parseAgentConfig, runWithAgent, type AgentContext } from "./agent-caps";
 import { loadKeyUser } from "../lib/api-key-user";
 import { bearerProblem, mcpAuthHeader } from "./auth-help";
-import { buildUserProfile } from "./user-identity";
+import { buildUserProfile, toolDenial } from "./user-identity";
 import { toolSchemas, executeTool, type ToolName } from "./tools";
 import { CustomerDraftConflictError } from "./customer-drafts";
+import { SALES_INVOICE_NEEDS_ORDER } from "./drafts";
 import { DIRECT_WRITE_TOOLS, ROLE_LABEL, ROLE_TOOLS, resolveIdentity, roleAllows, roleAllowsDraftType, type McpRole } from "./identity";
 
 export function validBearer(header: string | undefined, key: string): boolean {
@@ -25,8 +26,8 @@ export function auditArgs(args: unknown, role?: McpRole) {
   return { redacted: true, supplied: args !== undefined, ...(role ? { role } : {}) };
 }
 const TARGET_TYPES: Record<string, string> = {
-  create_customer_draft: "ai_customer_drafts", create_customer: "customers",
-  create_quotation: "quotations", match_bank_entry: "bank_reconciliation_entries",
+  create_customer_draft: "ai_customer_drafts", create_customer: "ai_customer_drafts", confirm_customer_draft: "customers",
+  create_quotation: "quotations", create_sales_order: "sales_orders", ship_sales_order: "delivery_notes", match_bank_entry: "bank_reconciliation_entries",
   erp_request: "erp_api", send_quotation_pdf: "quotations", get_quotation_pdf: "quotations",
 };
 export async function audit(tool: unknown, args: unknown, status: "ok" | "denied" | "error", ip?: string, targetId?: number, role?: McpRole) {
@@ -42,18 +43,32 @@ export async function audit(tool: unknown, args: unknown, status: "ok" | "denied
 const TOOL_DESCRIPTIONS: Partial<Record<ToolName,string>> = {
   erp_whoami: "Call this first. Tells you whose key this is (the ERP user it represents), that user's role, and exactly which ERP modules and actions (view/create/edit/delete) that role allows. The key has no permissions of its own: everything follows this user's current role, the same as if they were logged in to the ERP.",
   erp_list_endpoints: "List the ERP REST endpoints this identity may call with erp_request (all modules: sales, purchasing, inventory, manufacturing, HR/payroll, assets, accounting, projects...). Pass keyword (e.g. purchase, salary, leave, item, invoice) to narrow down and to see which endpoints are reserved for humans.",
-  erp_request: "Call any ERP REST endpoint (method + path + optional query/body), with all the ERP's own validation applied; takes effect immediately. Typical flows: GET /items, /suppliers, /customers, /projects, /employees to look up ids; POST /purchase-orders, /purchase-receipts/from-order/:id, /sales-orders, /quotations, /invoices (invoiceType Sales, taxType taxable) to create documents; POST /sales-orders/:id/issue-ecpay-invoice with body {idempotencyKey: <8-100 chars, letters/digits/dashes, a fresh one per invoice>, invoiceType: personal|company|donation, customerEmail, and for company: taxId + companyTitle} to issue the government e-invoice for a confirmed sales order (GET /sales-orders/:id/ecpay-invoice-preview first to see what will be issued; issuing is real and can only be undone by a human voiding it); POST /leaves, /attendance, /salary-slips for HR. Every income/expense document needs projectId. Reserved for humans (returns humanOnly): paying, payroll payout, void/cancel/delete, approvals, credit-limit override, accounts, keys and system settings. Lists are capped at 100 rows; use query filters.",
+  erp_request: "Call any ERP REST endpoint (method + path + optional query/body), with all the ERP's own validation applied; takes effect immediately. Typical flows: GET /items, /suppliers, /customers, /projects, /employees to look up ids; POST /purchase-orders, /purchase-receipts/from-order/:id, /sales-orders, /quotations to create documents; a sales invoice is never created on its own (POST /invoices with a sales type is refused): ask the user which sales order it is for and POST /sales-orders/:id/invoices (empty body = invoice the whole remaining amount); POST /sales-orders/:id/issue-ecpay-invoice with body {idempotencyKey: <8-100 chars, letters/digits/dashes, a fresh one per invoice>, invoiceType: personal|company|donation, customerEmail, and for company: taxId + companyTitle} to issue the government e-invoice for a confirmed sales order (GET /sales-orders/:id/ecpay-invoice-preview first to see what will be issued; issuing is real and can only be undone by a human voiding it); POST /leaves, /attendance, /salary-slips for HR. Every income/expense document needs projectId. What you may do follows the key user's role exactly (call erp_whoami); the ERP refuses what that role cannot do. Always reserved for humans (returns humanOnly): approvals, period close/reopen/year-close, credit-limit override, login accounts, keys, backups and system settings, file uploads/downloads. Lists are capped at 100 rows; use query filters.",
   get_quotation_pdf: "Generate the PDF of a quotation and return a download link valid for 7 days (no login needed) that can be forwarded to the customer.",
-  send_quotation_pdf: "Send a quotation PDF now: email it as an attachment to the given address, and/or (webhook: true) POST it to the destination URL the owner configured. Sends immediately without human confirmation.",
-  create_customer: "Create a formal customer immediately (no human confirmation). Same validation as the ERP: trimmed fields, valid Taiwan tax_id, rejects same-tenant duplicate tax_id/customer_code/name.",
+  send_quotation_pdf: "Send a quotation PDF by email attachment and/or (webhook: true) POST to the destination URL the owner configured. TWO STEPS: the first call (no confirm_code) sends NOTHING and returns a preview plus a confirm_code. Read the quotation number, customer, total and recipient back to the user and ask them to confirm; only after they say OK, call again with exactly the same arguments plus confirm_code to actually send. Never invent or reuse a confirm_code for different content.",
+  create_customer: "Create a customer as a DRAFT (not yet a formal customer). Same validation as the ERP: trimmed fields, valid Taiwan tax_id, rejects same-tenant duplicate tax_id/customer_code/name. After it returns, read the details back to the user and ask them to confirm; when they say OK call confirm_customer_draft with the draftId. Do not use the customer in quotations or orders before it is confirmed.",
+  confirm_customer_draft: "Turn a customer draft made by create_customer into a formal customer. Call ONLY after the user has seen the draft details in this conversation and explicitly said OK. Returns the new customer id. Each draft can be confirmed once.",
+  list_orders_to_ship: "Shipping step 1 (read-only). When someone says goods for a customer/school have gone out (e.g. 「XX國小的貨出完了」), search by customer name, short name, order title or order number for sales orders that still have items not shipped. Returns each order with what remains. If more than one order matches, or the name is ambiguous, ask the user which one — never guess.",
+  ship_sales_order: "Shipping step 2. Ships everything still outstanding on one sales order: creates the delivery note linked to that sales order, submits it, and deducts stock (same checks as the ERP screen; if stock is short nothing is shipped). Before calling, tell the user the order number, customer and items you are about to ship and get their OK. For a partial shipment, say it has to be done on the ERP delivery note screen. Takes effect immediately.",
   create_quotation: "Create a quotation immediately in Draft status. Items must reference existing item ids. A human must mark it Accepted in the ERP before it can become a sales order.",
-  list_unmatched_bank_entries: "List unmatched bank statement lines with up to 5 candidate vouchers of the same amount that are not yet matched.",
-  match_bank_entry: "Match one unmatched bank statement line to a voucher. Amounts must be equal and the voucher must not be matched elsewhere. Takes effect immediately; a human can unmatch it in the ERP.",
+  create_sales_order: "Create a sales order (銷貨單／銷貨訂單) immediately in Draft status; it shows up right away in the ERP sales order list. Use this whenever the user asks for a sales order — and also when they ask for an invoice but no sales order exists yet (invoices are only issued from sales orders). Call list_sales_order_options first: sales orders have a category (template_id, e.g. 居家／活動／課程, each with its own extra_fields), a project (project_id) and a department (department_id). If the user did not say which category, project or department, ASK them; do not guess. Look up customer_id with search_customers. Each item needs item_id (existing item) or item_name (free text), plus quantity and rate (unit price). tax_included says how to read rate: true (default, 稅內) = rate already includes 5% business tax; false (稅外) = rate is before tax and 5% is added on top. Optional transaction_type: 營業稅 (default), 免稅 or 零稅率. Ask whether prices are 稅內 or 稅外 if it is not clear. A Draft does not post to the books or move stock; a human confirms it in the ERP, and can edit or delete it there. Returns id and orderNumber.",
+  list_unmatched_bank_entries: "List unmatched bank statement lines (optionally for one statement) with up to 5 candidate vouchers of the same amount. For the full picture of one statement use get_bank_statement; for journal-entry candidates of one line use get_bank_entry_candidates.",
+  match_bank_entry: "Match one unmatched bank statement line to what is already on the books: give voucher_id (收款單／付款單, amounts must be equal) or journal_entry_id (any posted journal entry on the bank account, from get_bank_entry_candidates). Takes effect immediately; undo with unmatch_bank_entry.",
+  list_sales_order_options: "Read-only. Lists what a sales order can be filed under: categories (order templates, with the extra fields each one needs), projects and departments. Call before create_sales_order; pass project_id to see only the categories usable for that project.",
+  list_bank_statements: "Bank reconciliation: list bank statements (one per bank account and period) with balances, status and how many lines are still unmatched.",
+  get_bank_statement: "Bank reconciliation: one statement with its bound ledger account, bank closing balance vs book balance (difference = what is not reconciled yet), counts, and its lines. Use match_status Unmatched to see the lines that have nothing on the books yet (還沒建立傳票的).",
+  import_bank_statement: "Bank reconciliation step 1: create a statement for a bank ledger account (account_id, e.g. 1113 銀行存款-國泰板橋; find it with erp_request GET /accounts or ask the user) and import the bank's export. Give file_name plus either text (CSV content; ROC dates and 提出/存入 columns are understood) or base64 (the original file, required for Cathay United corporate e-banking PDF). Re-importing the same lines is skipped. Takes effect immediately.",
+  auto_match_bank_statement: "Bank reconciliation step 2: automatically match the statement's unmatched lines against journal entries on the bound bank account (same direction and amount, closest date; a transfer plus its bank fee booked as one entry is paired first). Safe to run again. Returns matched / unmatched counts.",
+  get_bank_entry_candidates: "Bank reconciliation: for one bank line, list journal entries on the bank account with the same direction and amount within 45 days that are not matched yet (a withdrawal also tries amount + 10/15/30 fee). Use the id with match_bank_entry journal_entry_id.",
+  unmatch_bank_entry: "Bank reconciliation: undo a match; the line goes back to Unmatched. Lines that were posted with post_bank_entries need undo_bank_entry_posting instead.",
+  post_bank_entries: "Bank reconciliation: for lines that have NO document on the books and never will (bank fees 跨行費用／手續費, interest), post them directly: each line becomes its own posted journal entry against account_id (the counter account, e.g. 手續費 or 利息收入); the bank side defaults to the statement's account. Income/expense counter accounts need project_id or department_id. Do NOT use this for customer payments or supplier payments: those need a 收款單／付款單 (create_receipt_draft or tell the user), then match. All-or-nothing; each posting can be undone with undo_bank_entry_posting. Confirm the counter account with the user unless they already told you.",
+  undo_bank_entry_posting: "Bank reconciliation: cancel a direct posting made with post_bank_entries; deletes that journal entry and the line goes back to Unmatched. Refused in a closed period.",
+  set_bank_statement_status: "Bank reconciliation: mark a statement Reconciled (對完了) or back to Pending. Only mark Reconciled when no line is Unmatched, or the user says the rest is accepted.",
   preview_invoice_email: "Read-only check before emailing a sales invoice: recipient, subject and blockers. Does not send; a human sends it from the ERP invoice page.",
   request_quotation_email: "Ask for a quotation to be emailed to the customer. Creates a pending email only; a human must confirm it in the ERP before anything is sent. Body is rebuilt by the server from the quotation.",
   request_invoice_email: "Ask for a sales invoice to be emailed to the customer. Creates a pending email only; a human must confirm it in the ERP before anything is sent. Draft or cancelled invoices are refused.",
-  create_receipt_draft: "Create a customer receipt (collection) draft. Each line settles either an invoice (invoice_id) or, for sales orders without an invoice such as Ecount historical orders, the sales order itself (sales_order_id). Requires human confirmation in the ERP before any money or ledger entry is recorded.",
-  create_document_draft: "Create a draft (sales_invoice, payment, payment_request, quotation) for human confirmation in the ERP; never posts financial data by itself.",
+  create_receipt_draft: "Create a customer receipt (collection) draft. Each line settles either an invoice (invoice_id) or, for sales orders without an invoice such as Ecount historical orders, the sales order itself (sales_order_id). If the bank deducted a transfer fee, keep amount as the full receivable being settled and put the deducted part in the line's fee (cash received = amount - fee; fee must be less than amount); fee_account_id is optional and defaults to the expense account named 手續費. Requires human confirmation in the ERP before any money or ledger entry is recorded.",
+  create_document_draft: "Create a draft (payment, payment_request, quotation, or sales_invoice) for human confirmation in the ERP; never posts by itself. sales_invoice is ALWAYS issued from a sales order: payload is { salesOrderId } (optionally items [{itemName, quantity, rate}] for a partial invoice, tax-included amounts). If the user asks for an invoice without saying which sales order, ask them which one (find it with search_documents type sales_orders); never invent a standalone invoice. The sales order must be confirmed (not Draft or Cancelled) and not fully invoiced yet. For a sales order itself use create_sales_order.",
   create_customer_draft: "Create AI-only customer master draft (ai_customer_drafts) for human review; never creates a formal customer. Rejects invalid Taiwan tax_id and same-tenant duplicate tax_id/customer_code/name (existing customers or pending drafts, exact match after trim).",
 };
 /** Serialized admission via transaction advisory lock; shared across replicas.
@@ -77,7 +92,36 @@ async function admit(tenantId: number, ip?: string) {
  * 沒有開放 AI 助理、還沒指定使用者、或使用者已停用的金鑰都不能用：
  * 金鑰和密鑰都對了才會回 denied 說明是哪一種（不對的人問不出金鑰狀態）。
  */
-export type DbKeyDenied = { denied: string; tenantId: number };
+/**
+ * 工具清單上的參數格式。MCP 規定 inputSchema 最外層一定是 type: "object"，
+ * Claude 也不接受最外層 anyOf；只要有一個工具不合，整份工具清單都會被拒收（2026-12-06 Pei 連不上）。
+ * 「依類型分好幾種格式」的工具（create_document_draft）在清單上攤平成一個物件；實際呼叫時仍用原本的嚴格格式檢查。
+ */
+export function toolInputSchema(schema: z.ZodType): Record<string, unknown> {
+  const json = z.toJSONSchema(schema) as Record<string, any>;
+  if (json.type === "object" || !Array.isArray(json.anyOf ?? json.oneOf)) return json;
+  const variants: Record<string, any>[] = json.anyOf ?? json.oneOf;
+  const properties: Record<string, any> = {};
+  const tags = new Map<string, unknown[]>();
+  for (const v of variants) {
+    for (const [key, prop] of Object.entries<any>(v.properties ?? {})) {
+      const tag = prop?.const !== undefined ? [prop.const] : Array.isArray(prop?.enum) ? prop.enum : null;
+      if (tag) tags.set(key, [...(tags.get(key) ?? []), ...tag]);
+      else properties[key] ??= prop;
+    }
+  }
+  for (const [key, values] of tags) properties[key] = { type: "string", enum: [...new Set(values)] };
+  const required = variants.map(v => new Set<string>(v.required ?? [])).reduce((a, b) => new Set([...a].filter(k => b.has(k))));
+  return {
+    ...(json.$schema ? { $schema: json.$schema } : {}),
+    type: "object",
+    properties,
+    ...(required.size ? { required: [...required] } : {}),
+    description: `依 ${[...tags.keys()].join("、") || "類型"} 不同，需要的欄位不同；送出後會再檢查。`,
+  };
+}
+
+export type DbKeyDenied ={ denied: string; tenantId: number };
 export async function resolveDbKey(header: string | undefined): Promise<{ tenantId: number; role: McpRole; agent: AgentContext } | DbKeyDenied | null> {
   const token = header?.startsWith("Bearer ") ? header.slice(7) : "";
   const cut = token.indexOf(":");
@@ -116,9 +160,17 @@ export async function auditedTool(tenantId: number, name: string, args: unknown,
       const who = agent.profile ? `${agent.profile.user.displayName}（${agent.profile.roleLabel}）` : role;
       return { isError: true, content: [{ type: "text" as const, text: `This key acts as ${who}, whose role is not permitted to use ${name}. Call erp_whoami to see what this user can do.` }] };
     }
+    // 專用工具也照這個人目前的「角色與權限」勾選表把關（跟他自己登入 ERP 一樣）
+    const gridDenial = agent.profile ? toolDenial(agent.profile, name, args) : null;
+    if (gridDenial) {
+      await audit(name,args,"denied",ip,undefined,role);
+      return { isError: true, content: [{ type: "text" as const, text: `${agent.profile!.user.displayName}（${agent.profile!.roleLabel}）不能用 ${name}：${gridDenial}` }] };
+    }
     const schema = toolSchemas[name as ToolName];
     if (!schema.safeParse(args ?? {}).success) {
       await audit(name,args,"denied",ip,undefined,role);
+      // 想單獨開發票（沒指定銷貨訂單）：告訴助理要先問是哪一張銷貨訂單
+      if (name === "create_document_draft" && (args as any)?.doc_type === "sales_invoice") return { isError: true, content: [{ type: "text" as const, text: SALES_INVOICE_NEEDS_ORDER }] };
       return { isError: true, content: [{ type: "text" as const, text: "Invalid tool arguments" }] };
     }
     try {
@@ -204,7 +256,7 @@ router.all("/", async (req,res) => {
     const visibleTools = profile ? profile.tools : ROLE_TOOLS[role];
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: Object.entries(toolSchemas).filter(([name]) => visibleTools.includes(name)).map(([name,schema]) => ({
       name, description: TOOL_DESCRIPTIONS[name as ToolName] ?? (name.startsWith("create_") ? "Create AI-only draft for human review; never post financial data" : "Tenant-scoped read only"),
-      inputSchema: z.toJSONSchema(schema) as any,
+      inputSchema: toolInputSchema(schema) as any,
     })) }));
     server.setRequestHandler(CallToolRequestSchema, req => auditedTool(tenantId, req.params.name, req.params.arguments, ip, role, dbKey?.agent));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

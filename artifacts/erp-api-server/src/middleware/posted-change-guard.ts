@@ -2,7 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { randomUUID } from "node:crypto";
 import { db } from "@workspace/erp-db";
 import { sql } from "drizzle-orm";
-import { matchPostedRule, isPostedStatus, isNormalFlow, originalFor, changedOnly, driftedFields } from "../lib/posted-change-rules";
+import { matchPostedRule, isPostedStatus, isNormalFlow, originalFor, changedOnly, driftedFields, onlyFreeFields } from "../lib/posted-change-rules";
 import { DOC_TARGET_PREFIX, NO_REVIEWER_NOTE, fieldLabel, hasOtherReviewer, registerDocReplayHandler, submitChangeRequest } from "../lib/change-requests";
 import { auditLogsTable } from "@workspace/erp-db";
 import { logger } from "../lib/logger";
@@ -55,6 +55,8 @@ export async function postedChangeGuard(req: Request, res: Response, next: NextF
     const body = isEdit ? changedOnly(row, req.body) : { ...((req.body ?? {}) as Record<string, unknown>) };
     delete body.changeReason;
     if (isEdit && Object.keys(body).length === 0) { next(); return; }
+    // 只改到不影響帳的欄位（銷貨單的分類與分類欄位）：不用審
+    if (isEdit && onlyFreeFields(rule, body)) { next(); return; }
     // 只審特定欄位的單：沒改到那些欄位就照原本流程走；有改到就只送審那些欄位
     if (rule.gateFields) {
       for (const key of Object.keys(body)) if (!rule.gateFields.includes(key)) delete body[key];
@@ -94,10 +96,10 @@ export async function postedChangeGuard(req: Request, res: Response, next: NextF
 /** 核准後：用核准人的登入身分，把原本的請求重送給自己 */
 registerDocReplayHandler(async (_tx, cr, ctx) => {
   const p = (cr.payload ?? {}) as { method?: string; path?: string; body?: unknown };
-  if (!p.method || !p.path || !matchPostedRule(p.method, p.path)) throw Object.assign(new Error("異動申請內容不完整，無法執行"), { status: 400 });
+  if (!p.method || !p.path || !matchPostedRule(p.method, p.path, true)) throw Object.assign(new Error("異動申請內容不完整，無法執行"), { status: 400 });
   if (!ctx.cookie) throw Object.assign(new Error("請從網頁登入後再核准"), { status: 400 });
   // 送審之後這張單又被改過：不要用舊內容蓋掉，請申請人重送
-  const hit = matchPostedRule(p.method, p.path)!;
+  const hit = matchPostedRule(p.method, p.path, true)!;
   const found: any = await _tx.execute(sql`select * from ${sql.identifier(hit.rule.table)} where id = ${hit.id}`);
   const now = (found.rows ?? found)[0] as Record<string, unknown> | undefined;
   if (!now) throw Object.assign(new Error("這張單已經不在了，請駁回這張申請"), { status: 400 });

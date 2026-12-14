@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { looseSqlMatch } from "../lib/loose-match";
-import { nextDocNumber } from "../lib/doc-number";
+import { nextDocNumber, retryOnDuplicateNumber } from "../lib/doc-number";
 import { randomUUID } from "node:crypto";
 import { desc, eq, and, sql, inArray } from "drizzle-orm";
 import { db, salesOrdersTable, customersTable, itemsTable, activitiesTable, orderTemplatesTable, invoicesTable, deliveryNotesTable, salesReturnsTable, serviceFeesTable } from "@workspace/erp-db";
@@ -18,7 +18,10 @@ import { assertDeletableDraft } from "../lib/document-rules";
 import { orderOutstanding, orderPaymentSummaries } from "../lib/order-payments";
 import { LEGACY_READONLY_MESSAGE, LEGACY_SOURCE, isLegacySource, LEGACY_SALES_EDITABLE, CONFIRMED_SALES_EDITABLE, LEGACY_EDIT_LIMIT_MESSAGE, keepLegacyFields } from "../lib/legacy";
 import { assertCreditLimit } from "../lib/credit-limit";
+import { applyOrderTax, enteredLinesOf, isTaxableOrder } from "../lib/sales-order-tax";
 import { machineOnly } from "../lib/api-key-user";
+import { backToDraftBlocker, invoicedOrderBlocks, invoiceLockMessage } from "../lib/sales-order-lock";
+
 const router: IRouter = Router();
 router.use("/sales-orders", requireAuth);
 router.use("/create-sales-order", requireAuth);
@@ -30,11 +33,19 @@ function generateOrderNumber(): string {
 const SALES_ORDER_STATUSES = new Set(["Draft", "Confirmed", "To Deliver", "Completed", "Cancelled"]);
 const SALES_ORDER_TRANSITIONS: Record<string, Set<string>> = {
   Draft: new Set(["Confirmed", "To Deliver", "Completed", "Cancelled"]),
-  Confirmed: new Set(["To Deliver", "Completed", "Cancelled"]),
-  "To Deliver": new Set(["Completed", "Cancelled"]),
+  Confirmed: new Set(["Draft", "To Deliver", "Completed", "Cancelled"]),
+  "To Deliver": new Set(["Draft", "Completed", "Cancelled"]),
   Completed: new Set(),
   Cancelled: new Set(),
 };
+
+/** 這張銷貨單底下還有效的發票號碼（沒取消、電子發票沒作廢） */
+async function issuedInvoiceNumbers(tx: any, orderId: number): Promise<string[]> {
+  const rows = await tx.select({ invoiceNumber: invoicesTable.invoiceNumber, ecpayInvoiceNumber: invoicesTable.ecpayInvoiceNumber }).from(invoicesTable)
+    .where(and(eq(invoicesTable.salesOrderId, orderId), sql`${invoicesTable.status} != 'Cancelled'`, sql`${invoicesTable.ecpayVoidedAt} IS NULL`))
+    .orderBy(invoicesTable.id);
+  return rows.map((r: any) => String(r.ecpayInvoiceNumber || r.invoiceNumber));
+}
 
 async function assertSalesOrderStatusChange(tx: any, order: any, nextStatus: string): Promise<void> {
   if (!SALES_ORDER_STATUSES.has(nextStatus)) throw new Error(`未知的銷貨單狀態「${nextStatus}」`);
@@ -48,6 +59,15 @@ async function assertSalesOrderStatusChange(tx: any, order: any, nextStatus: str
     const [invoice] = await tx.select({ id: invoicesTable.id }).from(invoicesTable)
       .where(and(eq(invoicesTable.salesOrderId, order.id), sql`${invoicesTable.status} != 'Cancelled'`));
     if (delivery || invoice) throw new Error("此銷貨單已有未取消的出貨單或發票，請先處理下游單據後再取消");
+  }
+  if (nextStatus === "Draft") {
+    const [delivery] = await tx.select({ id: deliveryNotesTable.id }).from(deliveryNotesTable)
+      .where(and(eq(deliveryNotesTable.salesOrderId, order.id), sql`${deliveryNotesTable.status} != 'Cancelled'`));
+    const [invoice] = await tx.select({ id: invoicesTable.id }).from(invoicesTable)
+      .where(and(eq(invoicesTable.salesOrderId, order.id), sql`${invoicesTable.status} != 'Cancelled'`));
+    const paid = (await orderPaymentSummaries(tx, "sales", [order.id])).get(order.id)?.paid ?? 0;
+    const blocker = backToDraftBlocker({ hasDelivery: !!delivery, hasInvoice: !!invoice, paid });
+    if (blocker) throw new Error(blocker);
   }
   if (nextStatus !== "Completed") return;
 
@@ -108,6 +128,7 @@ const campusFields = {
   coursePeriod: salesOrdersTable.coursePeriod,
   warehouseCode: salesOrdersTable.warehouseCode,
   transactionType: salesOrdersTable.transactionType,
+  taxIncluded: salesOrdersTable.taxIncluded,
   dateDetails: salesOrdersTable.dateDetails,
   remarks: salesOrdersTable.remarks,
   invoiceTaxId: salesOrdersTable.invoiceTaxId,
@@ -131,7 +152,7 @@ router.get("/sales-orders", async (req, res): Promise<void> => {
   if (templateId) conditions.push(eq(salesOrdersTable.templateId, parseInt(templateId)));
   // 關鍵字：單號、客戶名稱／簡稱／編號、標題；打簡稱也找得到（樂善國小 → 樂善國民小學）
   const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-  const searchMatch = search ? looseSqlMatch(search, [sql`${salesOrdersTable.orderNumber}`, sql`${customersTable.name}`, sql`COALESCE(${customersTable.shortName}, '')`, sql`COALESCE(${customersTable.customerCode}, '')`, sql`COALESCE(${salesOrdersTable.label}, '')`]) : undefined;
+  const searchMatch = search ? looseSqlMatch(search, [sql`${salesOrdersTable.orderNumber}`, sql`${customersTable.name}`, sql`COALESCE(${customersTable.shortName}, '')`, sql`COALESCE(${customersTable.customerCode}, '')`, sql`COALESCE(${salesOrdersTable.label}, '')`, sql`COALESCE(${salesOrdersTable.extraFields}->>'invoiceNumber', '')`]) : undefined;
   if (searchMatch) conditions.push(searchMatch);
 
   const orders = await db
@@ -151,6 +172,8 @@ router.get("/sales-orders", async (req, res): Promise<void> => {
       ...templateFields,
       quotationId: salesOrdersTable.quotationId,
       templateName: orderTemplatesTable.name,
+      // 外部系統（AI 大學等）自己開的電子發票號碼，匯入訂單時帶進來
+      externalInvoiceNumber: sql<string | null>`${salesOrdersTable.extraFields}->>'invoiceNumber'`,
       createdAt: salesOrdersTable.createdAt,
     })
     .from(salesOrdersTable)
@@ -180,7 +203,7 @@ router.get("/sales-orders", async (req, res): Promise<void> => {
     ...o,
     totalAmount: Number(o.totalAmount),
     teacherFeePerSession: o.teacherFeePerSession ? Number(o.teacherFeePerSession) : null,
-    invoiceNumbers: invoiceMap[o.id] || [],
+    invoiceNumbers: Array.from(new Set([...(invoiceMap[o.id] || []), ...(o.externalInvoiceNumber ? [o.externalInvoiceNumber] : [])])),
     receivedAmount: payments.get(o.id)?.paid || 0,
     outstandingAmount: o.status === "Cancelled" ? 0 : orderOutstanding(Number(o.totalAmount), payments.get(o.id)),
   })));
@@ -227,13 +250,19 @@ router.post("/sales-orders", async (req, res): Promise<void> => {
   const tplErr = await validateTemplateForProject(templateIdVal, projectId, extraFieldsVal);
   if (tplErr) { res.status(400).json({ error: tplErr }); return; }
 
-  const [order] = await db.insert(salesOrdersTable).values({
+  // 營業稅：單價是稅內還是稅外（預設稅內），算出每一行的未稅與稅額；總額一律是含稅金額
+  const taxIncluded = req.body.taxIncluded !== false;
+  const taxed = applyOrderTax(orderItems, { taxable: isTaxableOrder(parsed.data.transactionType?.trim() || null), taxIncluded });
+  totalAmount = taxed.total;
+
+  const [order] = await retryOnDuplicateNumber(async () => db.insert(salesOrdersTable).values({
     orderNumber: await nextDocNumber(db, "sales_orders", "order_number", "SO", generateOrderNumber),
     customerId: parsed.data.customerId,
     orderDate: parsed.data.orderDate,
     deliveryDate: parsed.data.deliveryDate,
     totalAmount: String(totalAmount),
-    items: orderItems,
+    items: taxed.items,
+    taxIncluded,
     departmentId,
     projectId,
     orderSource,
@@ -255,7 +284,7 @@ router.post("/sales-orders", async (req, res): Promise<void> => {
     remarks: parsed.data.remarks?.trim() || null,
     invoiceTaxId: parsed.data.invoiceTaxId?.trim() || null,
     invoiceTitle: parsed.data.invoiceTitle?.trim() || null,
-  }).returning();
+  }).returning());
 
   const [cust] = await db.select({ name: customersTable.name }).from(customersTable).where(eq(customersTable.id, parsed.data.customerId));
 
@@ -320,7 +349,16 @@ router.get("/sales-orders/:id", async (req, res): Promise<void> => {
     .from(serviceFeesTable)
     .where(sql`${serviceFeesTable.salesOrderId} = ${params.data.id} AND ${serviceFeesTable.status} <> ${"Voided"}`);
   const serviceCost = Number(feeSum?.total) || 0;
-  const totalCost = itemCost + serviceCost;
+  // 付款單直接掛在這張單上的成本（付給其他公司的服務費、外包費，不走進貨流程；老闆 2026-12-02）。作廢的不算
+  // 有填進項稅額的行，成本只算未稅的部分（稅可以扣抵，不是成本）
+  const paidRows: any = await db.execute(sql`
+    SELECT v.id, v.voucher_number AS "voucherNumber", v.voucher_date AS "voucherDate", SUM((l->>'amount')::numeric - CASE WHEN l->>'taxAmount' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (l->>'taxAmount')::numeric ELSE 0 END) AS amount
+    FROM vouchers v, jsonb_array_elements(CASE WHEN jsonb_typeof(v.items) = 'array' THEN v.items ELSE '[]'::jsonb END) AS l
+    WHERE v.voucher_type = 'Payment' AND v.status <> ${"已作廢"} AND l->>'costOrderId' = ${String(params.data.id)} AND l->>'amount' ~ '^[0-9]+(\\.[0-9]+)?$'
+    GROUP BY v.id, v.voucher_number, v.voucher_date ORDER BY v.voucher_date, v.id LIMIT 200`);
+  const costVouchers = ((paidRows.rows ?? paidRows) as any[]).map(r => ({ id: Number(r.id), voucherNumber: String(r.voucherNumber), voucherDate: String(r.voucherDate), amount: Number(r.amount) || 0 }));
+  const paymentCost = costVouchers.reduce((sum, v) => sum + v.amount, 0);
+  const totalCost = itemCost + serviceCost + paymentCost;
   const totalGrossProfit = totalRevenue - totalCost;
   res.json({
     ...order,
@@ -332,6 +370,8 @@ router.get("/sales-orders/:id", async (req, res): Promise<void> => {
       itemCost,
       serviceCost,
       serviceFeeCount: feeSum?.count ?? 0,
+      paymentCost,
+      costVouchers,
       grossProfit: totalGrossProfit,
       marginPct: totalRevenue !== 0 ? (totalGrossProfit / totalRevenue) * 100 : 0,
     },
@@ -372,16 +412,16 @@ router.post("/create-sales-order", async (req, res): Promise<void> => {
   const itemId = items[0]?.id;
   const itemName = items[0]?.itemName || courseItem;
 
-  const orderItems = [{
+  // 快速錄單的金額是含稅金額（稅內）；營業稅的單一樣拆出未稅與稅額
+  const orderItems = applyOrderTax([{
     itemId: itemId || 0,
     itemName,
     quantity: 1,
     rate: parsedAmount,
-    amount: parsedAmount,
     isVirtual: items[0]?.isVirtual === true,
-  }];
+  }], { taxable: isTaxableOrder(transactionType || null), taxIncluded: true }).items;
 
-  const [order] = await db.insert(salesOrdersTable).values({
+  const [order] = await retryOnDuplicateNumber(async () => db.insert(salesOrdersTable).values({
     orderNumber: await nextDocNumber(db, "sales_orders", "order_number", "SO", generateOrderNumber),
     customerId,
     orderDate: date,
@@ -408,7 +448,7 @@ router.post("/create-sales-order", async (req, res): Promise<void> => {
     transactionType: transactionType || null,
     dateDetails: dateDetails || null,
     remarks: remarks || notes || null,
-  }).returning();
+  }).returning());
 
   // 已成交（Confirmed）且未開發票 → 立即認列營收分錄
   if (order.status === "Confirmed") {
@@ -452,7 +492,7 @@ router.patch("/sales-orders/:id", async (req, res): Promise<void> => {
     "customerId", "orderDate", "deliveryDate", "items", "departmentId", "projectId",
     "templateId", "orderSource", "extraFields", "label", "handlerId", "classWeeks",
     "courseStartDate", "courseEndDate", "caseTime", "teacherCode", "teacherFeePerSession",
-    "teacherMaterialFeeMethod", "coursePeriod", "warehouseCode", "transactionType",
+    "teacherMaterialFeeMethod", "coursePeriod", "warehouseCode", "transactionType", "taxIncluded",
     "dateDetails", "remarks", "invoiceTaxId", "invoiceTitle",
   ];
   const wantsContentEdit = contentFields.some((field) => req.body[field] !== undefined);
@@ -502,15 +542,25 @@ router.patch("/sales-orders/:id", async (req, res): Promise<void> => {
     }
   }
 
+  // 稅內／稅外不在產生的欄位清單裡，這裡自己收（只收真假值）
+  if (typeof req.body.taxIncluded === "boolean") updateData.taxIncluded = req.body.taxIncluded;
+
   let order: any;
   try {
     order = await db.transaction(async (tx) => {
       const [locked] = await tx.select()
         .from(salesOrdersTable).where(eq(salesOrdersTable.id, params.data.id)).for("update");
       if (!locked) return null;
+      // 稅內／稅外沒有變就不算有改，免得畫面整包送來時，已成立的單被當成要改金額而擋下
+      if (updateData.taxIncluded !== undefined && updateData.taxIncluded === (locked.taxIncluded !== false)) delete updateData.taxIncluded;
       const touched = Object.keys(updateData);
       // 模板欄位是整包送來的：歷史標記（legacy…）一律保留，不會被畫面蓋掉
       if (updateData.extraFields !== undefined) updateData.extraFields = keepLegacyFields(locked.extraFields, updateData.extraFields);
+      // 已經開立發票：內容全部鎖住，也不能退回草稿或取消（歷史單的發票是舊系統開的，照歷史單的規則）
+      if (!isLegacySource(locked.orderSource) && invoicedOrderBlocks(touched.filter((key) => key !== "status"), req.body.status, locked.status)) {
+        const issued = await issuedInvoiceNumbers(tx, locked.id);
+        if (issued.length > 0) throw new Error(invoiceLockMessage(issued));
+      }
       if (isLegacySource(locked.orderSource)) {
         // 歷史單：只能改不影響帳的欄位
         if (req.body.status !== undefined || touched.length === 0 || touched.some(key => !LEGACY_SALES_EDITABLE.has(key))) throw new Error(LEGACY_EDIT_LIMIT_MESSAGE);
@@ -519,6 +569,16 @@ router.patch("/sales-orders/:id", async (req, res): Promise<void> => {
         if (touched.some(key => !CONFIRMED_SALES_EDITABLE.has(key))) {
           throw new Error(`這張銷貨單已經成立（目前狀態：${locked.status}），只能改標題、備註、承辦人與課程資訊；品項、金額、客戶、專案要改請先退回草稿`);
         }
+      }
+      // 草稿改了品項、交易類型或稅內／稅外：重算每一行的未稅、稅額與含稅總額（已成立的單與歷史單前面已經擋掉這些欄位）
+      if (!isLegacySource(locked.orderSource) && locked.status === "Draft"
+        && (updateData.items !== undefined || updateData.taxIncluded !== undefined || updateData.transactionType !== undefined)) {
+        const wasIncluded = locked.taxIncluded !== false;
+        const included = updateData.taxIncluded !== undefined ? updateData.taxIncluded === true : wasIncluded;
+        const type = updateData.transactionType !== undefined ? updateData.transactionType : locked.transactionType;
+        const taxed = applyOrderTax(updateData.items ?? enteredLinesOf(locked.items, wasIncluded), { taxable: isTaxableOrder(type), taxIncluded: included });
+        updateData.items = taxed.items;
+        updateData.totalAmount = String(taxed.total);
       }
       if (req.body.status !== undefined) await assertSalesOrderStatusChange(tx, locked, req.body.status);
       // 訂單要成立（開始算應收）時檢查客戶信用額度；老闆或財務可以明確放行
@@ -549,6 +609,8 @@ router.delete("/sales-orders/:id", async (req, res): Promise<void> => {
       if (!locked) return null;
       if (isLegacySource(locked.orderSource)) throw new Error(LEGACY_READONLY_MESSAGE);
       assertDeletableDraft("銷貨單", locked.status, "取消");
+      const issued = await issuedInvoiceNumbers(tx, id);
+      if (issued.length > 0) throw new Error(invoiceLockMessage(issued));
       // 先把狀態視為刪除 → 移除自動分錄（含關帳日檢查），再刪訂單
       if (locked.journalEntryId) {
         await tx.update(salesOrdersTable).set({ status: "Cancelled" }).where(eq(salesOrdersTable.id, id));

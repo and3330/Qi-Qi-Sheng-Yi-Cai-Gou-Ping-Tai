@@ -8,6 +8,8 @@ export interface ComponentLine {
   kind: string;
   amount: number;
   insurable?: boolean;
+  /** 經常性給與（每月固定發的津貼）：算加班費時薪、特休折發工資、最低工資時要算進去。沒標記視為是 */
+  regular?: boolean;
 }
 
 export const COMPONENT_KINDS: Record<string, string> = { earning: "加項", deduction: "減項" };
@@ -27,6 +29,7 @@ export function componentProblem(input: { name?: unknown; kind?: unknown; defaul
  * 彙總薪資項目。
  * - earnings：加項合計，算進應發
  * - nonInsurableEarnings：不列入投保薪資的加項（例如伙食津貼），查級距時要先扣掉
+ * - regularEarnings：經常性給與的加項（算加班費時薪、特休折發工資用）
  * - deductions：減項合計，算進扣繳
  * 金額為 0 或不合法的項目直接略過，不會出現在薪資單上。
  */
@@ -40,6 +43,7 @@ export function summarizeComponents(lines: ComponentLine[]) {
     lines: clean,
     earnings: sum(earningRows),
     nonInsurableEarnings: sum(earningRows.filter(l => l.insurable === false)),
+    regularEarnings: sum(earningRows.filter(l => l.regular !== false)),
     deductions: sum(clean.filter(l => l.kind === "deduction")),
   };
 }

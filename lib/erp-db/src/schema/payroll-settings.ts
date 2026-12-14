@@ -19,6 +19,10 @@ export const payrollSettingsTable = pgTable("payroll_settings", {
   lateDeductionEnabled: boolean("late_deduction_enabled").notNull().default(false),
   // 缺勤扣款開關（缺勤天數 × 月薪/30）
   absenceDeductionEnabled: boolean("absence_deduction_enabled").notNull().default(false),
+  // 職業災害保險費率（%）：依行業別不同，請照勞保局繳款單上的費率填；沒填就不計算並在薪資單提醒
+  occupationalAccidentRate: numeric("occupational_accident_rate", { precision: 6, scale: 4 }),
+  // 補休期限（加班後幾個月內要休完）；沒填 = 到特休年度的最後一天。不論填多少都不會超過特休年度的最後一天
+  compTimeExpiryMonths: integer("comp_time_expiry_months"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 

@@ -13,6 +13,8 @@ export const ROLE_EMPLOYEE = "employee";
 export const ADMIN_ROLES = [ROLE_OWNER, ROLE_ADMIN] as const;
 export const HR_ROLES = [...ADMIN_ROLES, ROLE_HR_ADMIN] as const;
 export const FINANCE_ROLES = [...ADMIN_ROLES, ROLE_FINANCE_ADMIN, ROLE_ACCOUNTANT] as const;
+/** 歷史單據：財務角色看全部；倉管只看訂貨、採購、進出貨、庫存、生產（後端會過濾種類） */
+export const LEGACY_VIEW_ROLES = [...FINANCE_ROLES, ROLE_WAREHOUSE] as const;
 export const INVOICE_ISSUE_PRINT_ROLES = [...FINANCE_ROLES, ROLE_MANAGER] as const;
 export const PAYROLL_ROLES = [...ADMIN_ROLES, ROLE_HR_ADMIN, ROLE_FINANCE_ADMIN] as const;
 export const SYSTEM_ADMIN_ROLES = [...ADMIN_ROLES] as const;
@@ -49,4 +51,4 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
 };
 
 /** 員工自助帳號可使用的頁面 */
-export const EMPLOYEE_ALLOWED_PATHS = ["/hr/clock-in", "/hr/leaves", "/hr/timesheets", "/hr/me", "/hr/my-requests", "/ai/chat", "/ai/assistant", "/help"] as const;
+export const EMPLOYEE_ALLOWED_PATHS = ["/hr/clock-in", "/hr/leaves", "/hr/timesheets", "/hr/me", "/hr/my-requests", "/ai/chat", "/ai/assistant", "/help", "/nfc"] as const;

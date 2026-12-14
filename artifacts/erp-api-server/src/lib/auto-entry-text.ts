@@ -28,7 +28,7 @@ function itemsText(items: unknown): string {
 /**
  * 付款申請的備註整理成一句摘要。員工自己送的申請，備註是系統組的：
  * 「類別｜申請人 某某（…）」＋每行「・品項　金額」＋說明；整理成「品項、品項 說明」。
- * 老闆 2026-11-15：申請類型不放進日記帳摘要。摘要裡不留「｜」，因為「｜」是用來分開對象和摘要的。
+ * 老闆 2026-11-15：申請類型不放進會計交易處理摘要。摘要裡不留「｜」，因為「｜」是用來分開對象和摘要的。
  */
 export function remarksSummary(remarks: unknown): string {
   const text = typeof remarks === "string" ? remarks.trim() : "";

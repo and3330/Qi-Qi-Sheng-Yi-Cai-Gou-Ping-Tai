@@ -96,6 +96,28 @@ export function parseActualCash(raw: unknown, booked: number): number | undefine
   return actual;
 }
 
+/**
+ * 付款時銀行另外扣的手續費（外加，公司負擔）。沒填就是 0。
+ * 上限 3,000 元：一般跨行 10～30 元、國外匯款數百到一千多，再多多半是填錯欄位。
+ */
+export const BANK_FEE_MAX = 3000;
+export function parseBankFee(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === "") return 0;
+  const fee = Math.round(Number(raw) * 100) / 100;
+  if (!Number.isFinite(fee) || fee < 0) throw new Error("手續費必須是 0 以上的數字");
+  if (fee > BANK_FEE_MAX) throw new Error(`手續費 ${fee} 超過 ${BANK_FEE_MAX} 元，請確認沒有填錯；真的這麼多請另外開傳票`);
+  return fee;
+}
+
+/** 手續費的兩行分錄：借 銀行手續費／貸 付款帳戶。沒有手續費就不加任何一行 */
+export function bankFeeLines(cash: LineAccount, fee: number, docText: string): Array<LineAccount & { debit: number; credit: number; description: string }> {
+  if (!(fee > 0)) return [];
+  return [
+    { accountName: "銀行手續費", debit: fee, credit: 0, description: `${docText} 銀行手續費` },
+    { ...cash, debit: 0, credit: fee, description: `${docText} 銀行手續費` },
+  ];
+}
+
 export interface SettlementPart {
   /** 明細金額（發票的幣別；本幣發票就是新台幣） */
   amount: number;
@@ -116,7 +138,7 @@ type SettlementLine = { accountId?: number; accountNumber?: string; accountName:
  * - 沖掉的應收（應付）用發票當時的匯率換算，和發票入帳的金額一致
  * - 實際進出的錢用收付當天的匯率換算
  * - 兩者的差額就是兌換損益
- * - 手續費（跟日記帳「一張單打多筆」同一個記法）：
+ * - 手續費（跟會計交易處理「一張單打多筆」同一個記法）：
  *   收款 → 借 收款帳戶（金額 − 手續費）＋ 借 手續費科目／貸 應收或對方科目（金額）
  *   付款 → 借 應付或對方科目（金額）＋ 借 手續費科目／貸 付款帳戶（金額 ＋ 手續費）
  */
@@ -180,6 +202,23 @@ export function settlementJournalLines(input: {
       fx > 0 ? line({ accountName: "兌換損失" }, fx, 0, `${no} 兌換損失`) : line({ accountName: "兌換利益" }, 0, -fx, `${no} 兌換利益`),
     ];
   return lines.filter(l => l.debit !== 0 || l.credit !== 0);
+}
+
+/**
+ * 把一行付款裡的進項稅額從成本（費用）科目拆出來：借方那一行減掉稅額，緊接著加一行「進項稅額」。
+ * lines 是已經算好的分錄行；找不到對應的借方行就不動（純計算）。
+ */
+export function splitInputTax<T extends { accountId?: number; accountName: string; debit: number; credit: number; description: string }>(
+  lines: T[], accountId: number | undefined, tax: number, invoiceNo?: string,
+): T[] {
+  const amount = Math.round((Number(tax) || 0) * 100) / 100;
+  if (!(amount > 0) || accountId === undefined) return lines;
+  const at = lines.findIndex(l => l.accountId === accountId && l.debit > amount);
+  if (at < 0) return lines;
+  const base = lines[at];
+  const net = { ...base, debit: Math.round((base.debit - amount) * 100) / 100 };
+  const taxLine = { ...base, accountId: undefined, accountNumber: undefined, accountName: "進項稅額", debit: amount, credit: 0, description: `${base.description}（進項稅額${invoiceNo ? ` ${invoiceNo}` : ""}）`.slice(0, 300) } as unknown as T;
+  return [...lines.slice(0, at), net, taxLine, ...lines.slice(at + 1)];
 }
 
 /** 找開帳分錄用的對方科目金額：資產是借方餘額，負債與權益是貸方餘額（純計算） */

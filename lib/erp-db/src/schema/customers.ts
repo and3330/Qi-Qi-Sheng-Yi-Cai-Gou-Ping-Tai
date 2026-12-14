@@ -25,6 +25,11 @@ export const customersTable = pgTable("customers", {
   category: text("category").default("一般客戶"),
   // 備註：給內部看的說明
   remarks: text("remarks"),
+  // 客戶的付款銀行（老闆 2026-12-01）：客戶從哪個帳戶匯款給我們，對帳時用來認人
+  bankName: text("bank_name"),
+  bankBranch: text("bank_branch"),
+  bankAccountName: text("bank_account_name"),
+  bankAccountNumber: text("bank_account_number"),
   // 停用：不再往來的對象。資料與歷史單據都留著，只是開單選對象時不會出現
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

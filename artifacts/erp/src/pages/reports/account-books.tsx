@@ -1,3 +1,4 @@
+import { DepartmentFilterOptions, ProjectFilterOptions } from "@/components/shared/dimension-filter-options";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { departmentLabel, projectLabel } from "@/lib/select-options";
 import { useLocation, useRoute } from "wouter";
@@ -268,13 +269,13 @@ export default function AccountBooksPage() {
             {field("部門", (
               <select className={select} value={departmentId} onChange={e => setDepartmentId(e.target.value)} aria-label="部門">
                 <option value="">全部部門</option>
-                {departments.map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
+                <DepartmentFilterOptions departments={departments} />
               </select>
             ))}
             {field("專案", (
               <select className={select} value={projectId} onChange={e => setProjectId(e.target.value)} aria-label="專案">
                 <option value="">全部專案</option>
-                {projects.map(p => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
+                <ProjectFilterOptions projects={projects} />
               </select>
             ))}
             {(kind === "journal" || kind === "account-party" || kind === "party-account") && field("客戶/供應商", <Input value={party} onChange={e => setParty(e.target.value)} placeholder="名稱的一部分" />)}

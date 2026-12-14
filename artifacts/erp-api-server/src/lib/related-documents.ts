@@ -101,11 +101,11 @@ const LEGACY_RECEIPT = "收款單";
 
 /** 往上：這張單的來源 */
 /** 收付款單明細裡綁的訂單（欄位名稱是程式內固定的兩個常數，不是使用者輸入） */
-const orderIdsOfVoucher = (id: number, key: "salesOrderId" | "purchaseOrderId") => sql`
+const orderIdsOfVoucher = (id: number, key: "salesOrderId" | "purchaseOrderId" | "costOrderId") => sql`
   SELECT DISTINCT (l->>${key})::int AS id
   FROM vouchers v, jsonb_array_elements(CASE WHEN jsonb_typeof(v.items) = 'array' THEN v.items ELSE '[]'::jsonb END) AS l
   WHERE v.id = ${id} AND l->>${key} ~ '^[0-9]+$' ORDER BY 1 LIMIT 50`;
-const vouchersOfOrder = (id: number, key: "salesOrderId" | "purchaseOrderId") => sql`
+const vouchersOfOrder = (id: number, key: "salesOrderId" | "purchaseOrderId" | "costOrderId") => sql`
   SELECT v.id FROM vouchers v
   WHERE jsonb_typeof(v.items) = 'array' AND v.items @> jsonb_build_array(jsonb_build_object(${key}::text, ${id}::int))
   ORDER BY v.id LIMIT 50`;
@@ -128,6 +128,8 @@ const UP: Edge[] = [
   { from: "voucher", to: "invoice", query: id => sql`SELECT DISTINCT invoice_id AS id FROM invoice_settlements WHERE voucher_id = ${id} ORDER BY 1 LIMIT 50` },
   // 收款單、付款單的明細可以直接綁銷貨單、採購單（還沒開發票就先收、先付，或沖舊系統帶來的欠款）
   { from: "voucher", to: "sales_order", query: id => orderIdsOfVoucher(id, "salesOrderId") },
+  // 付款單的成本算到哪張銷貨單（服務成本不走進貨流程）
+  { from: "voucher", to: "sales_order", query: id => orderIdsOfVoucher(id, "costOrderId") },
   { from: "voucher", to: "purchase_order", query: id => orderIdsOfVoucher(id, "purchaseOrderId") },
   { from: "purchase_order", to: "material_request", query: idsFrom("material_requests", "purchase_order_id") },
   { from: "invoice", to: "subcontract_order", query: pointer("invoices", "subcontract_order_id") },
@@ -156,6 +158,7 @@ const DOWN: Edge[] = [
   { from: "invoice", to: "payment_request", query: idsFrom("payment_requests", "invoice_id") },
   { from: "invoice", to: "voucher", query: id => sql`SELECT DISTINCT voucher_id AS id FROM invoice_settlements WHERE invoice_id = ${id} AND voucher_id IS NOT NULL ORDER BY 1 LIMIT 50` },
   { from: "sales_order", to: "voucher", query: id => vouchersOfOrder(id, "salesOrderId") },
+  { from: "sales_order", to: "voucher", query: id => vouchersOfOrder(id, "costOrderId") },
   { from: "purchase_order", to: "voucher", query: id => vouchersOfOrder(id, "purchaseOrderId") },
   { from: "material_request", to: "purchase_order", query: pointer("material_requests", "purchase_order_id") },
   { from: "subcontract_order", to: "invoice", query: idsFrom("invoices", "subcontract_order_id") },

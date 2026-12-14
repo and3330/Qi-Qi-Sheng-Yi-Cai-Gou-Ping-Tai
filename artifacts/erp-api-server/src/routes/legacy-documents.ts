@@ -1,14 +1,19 @@
 import { Router, type IRouter } from "express";
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db, legacyDocumentsTable } from "@workspace/erp-db";
 import { requireAuth, requireRole } from "../middleware/require-auth";
+import { LEGACY_VIEW_ROLES, canSeeLegacyType, legacyTypesFor } from "../lib/legacy-access";
 
 /**
  * 歷史單據：從舊系統搬來的單據，只供查詢。
  * 匯入只給老闆與管理員；查詢給管理與財務角色（裡面有薪資與出勤）。
+ * 倉庫人員也能查，但只看訂貨、採購、進出貨、庫存、生產這些種類。
  */
 const router: IRouter = Router();
-router.use("/legacy-documents", requireAuth, requireRole("owner", "admin", "finance_admin", "accountant"));
+router.use("/legacy-documents", requireAuth, requireRole(...LEGACY_VIEW_ROLES));
+
+/** 這次請求的人可以看的種類；null 代表不限 */
+const allowedTypes = (req: import("express").Request) => legacyTypesFor(req.session?.user?.role);
 
 const text = (value: unknown, max: number): string | null => {
   const s = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
@@ -16,11 +21,13 @@ const text = (value: unknown, max: number): string | null => {
 };
 
 /** 有哪些種類、各幾張、期間 */
-router.get("/legacy-documents/types", async (_req, res): Promise<void> => {
+router.get("/legacy-documents/types", async (req, res): Promise<void> => {
+  const allowed = allowedTypes(req);
   const result = await db.execute(sql`
     SELECT doc_type AS "docType", count(*)::int AS count, min(doc_date) AS "firstDate", max(doc_date) AS "lastDate", COALESCE(sum(total), 0)::float AS total
     FROM legacy_documents GROUP BY doc_type ORDER BY count(*) DESC`);
-  res.json(result.rows ?? result);
+  const rows = (result.rows ?? result) as unknown as Array<{ docType: string }>;
+  res.json(allowed === null ? rows : rows.filter(r => allowed.includes(r.docType)));
 });
 
 router.get("/legacy-documents", async (req, res): Promise<void> => {
@@ -29,6 +36,8 @@ router.get("/legacy-documents", async (req, res): Promise<void> => {
   const conditions = [];
   const type = text(req.query.type, 60), from = text(req.query.from, 10), to = text(req.query.to, 10), q = text(req.query.q, 80);
   if (type) conditions.push(eq(legacyDocumentsTable.docType, type));
+  const allowed = allowedTypes(req);
+  if (allowed !== null) conditions.push(inArray(legacyDocumentsTable.docType, [...allowed]));
   if (from) conditions.push(gte(legacyDocumentsTable.docDate, from));
   if (to) conditions.push(lte(legacyDocumentsTable.docDate, to));
   if (q) {
@@ -50,7 +59,7 @@ router.get("/legacy-documents/:id", async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "單據編號不正確" }); return; }
   const [row] = await db.select().from(legacyDocumentsTable).where(eq(legacyDocumentsTable.id, id));
-  if (!row) { res.status(404).json({ error: "找不到這張歷史單據" }); return; }
+  if (!row || !canSeeLegacyType(req.session?.user?.role, row.docType)) { res.status(404).json({ error: "找不到這張歷史單據" }); return; }
   res.json({ ...row, total: row.total === null ? null : Number(row.total) });
 });
 

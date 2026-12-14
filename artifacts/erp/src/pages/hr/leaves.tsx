@@ -19,10 +19,15 @@ import { leavesApi, LEAVE_STATUS_LABEL, type LeaveRecord, type AnnualOverviewRow
 import { LeaveBalanceCard } from "@/components/hr/leave-balance-card";
 import { CalendarPlus, Check, X, Ban, RefreshCw, SlidersHorizontal, HandCoins } from "lucide-react";
 import { LookupSelect } from "@/components/shared/lookup-select";
+import { call } from "@/lib/call";
 
 const HR_ROLES = ["owner", "admin", "hr_admin", "super_admin"];
 const APPROVER_ROLES = [...HR_ROLES, "manager"];
-const emptyForm = { employeeId: "", leaveType: "Annual Leave", fromDate: "", toDate: "", dayPart: "full", reason: "" };
+const emptyForm = { employeeId: "", leaveType: "Annual Leave", fromDate: "", toDate: "", dayPart: "full", hours: "", relation: "", overrideReason: "", reason: "" };
+type BereavementRelation = { code: string; label: string; days: number };
+type CompBalance = { remainingHours: number; pendingHours: number; nextExpiry: string | null };
+/** 假單顯示幾天或幾小時 */
+const leaveAmount = (r: { totalDays: number; totalHours?: number | null }) => r.totalHours != null ? `${r.totalHours} 小時` : `${r.totalDays} 天`;
 
 const statusVariant = (s: string) => s === "Approved" ? "default" : s === "Rejected" ? "destructive" : s === "Cancelled" ? "outline" : "secondary";
 const money = (n: number) => `$${Math.round(n).toLocaleString()}`;
@@ -46,6 +51,7 @@ export default function LeavesPage() {
 
   const { data: leaves, isLoading } = useQuery({ queryKey: ["/leaves"], queryFn: () => leavesApi.list() });
   const { data: types = [] } = useQuery({ queryKey: ["/leaves/types"], queryFn: leavesApi.types, staleTime: Infinity });
+  const { data: relations = [] } = useQuery({ queryKey: ["/leaves/bereavement-relations"], queryFn: () => call<BereavementRelation[]>("leaves/bereavement-relations"), staleTime: Infinity });
   const { data: employees } = useListEmployees(undefined, { query: { enabled: isApprover } as any });
   const typeLabel = (code: string) => types.find(t => t.code === code)?.label || code;
 
@@ -77,8 +83,11 @@ export default function LeavesPage() {
     } finally { setBusy(null); }
   };
 
-  const selectedType = types.find(t => t.code === form.leaveType);
+  const selectedType = types.find(t => t.code === form.leaveType) as ((typeof types)[number] & { hourly?: boolean }) | undefined;
   const singleDay = !!form.fromDate && form.fromDate === (form.toDate || form.fromDate);
+  const byHours = singleDay && form.dayPart === "hours" && !!selectedType?.hourly;
+  const isBereavement = form.leaveType === "Bereavement Leave";
+  const compBalance = (targetBalance as (typeof targetBalance & { compTime?: CompBalance }) | undefined)?.compTime;
 
   const submit = async () => {
     setFormError(null);
@@ -86,13 +95,18 @@ export default function LeavesPage() {
     const toDate = form.toDate || form.fromDate;
     if (!form.fromDate) { setFormError("請填寫請假日期"); return; }
     if (toDate < form.fromDate) { setFormError("結束日不可早於起始日"); return; }
+    if (byHours && !(Number(form.hours) >= 1 && Number(form.hours) <= 8 && Number.isInteger(Number(form.hours)))) { setFormError("請假時數請填 1 到 8 的整數小時"); return; }
+    if (isBereavement && !form.relation) { setFormError("喪假請選擇親屬關係"); return; }
     setSaving(true);
     try {
       const created = await leavesApi.create({
         employeeId: targetEmployeeId, leaveType: form.leaveType, fromDate: form.fromDate, toDate,
-        dayPart: singleDay ? form.dayPart : "full", reason: form.reason || undefined,
-      });
-      toast({ title: "已送出請假申請", description: `${typeLabel(created.leaveType)} ${created.totalDays} 天` });
+        dayPart: singleDay && !byHours ? form.dayPart : "full", reason: form.reason || undefined,
+        ...(byHours ? { hours: Number(form.hours) } : {}),
+        ...(isBereavement ? { relation: form.relation } : {}),
+        ...(isHr && form.overrideReason.trim() ? { overrideReason: form.overrideReason.trim() } : {}),
+      } as Parameters<typeof leavesApi.create>[0]);
+      toast({ title: "已送出請假申請", description: `${typeLabel(created.leaveType)} ${leaveAmount(created)}` });
       setOpen(false);
       setForm(emptyForm);
       refresh();
@@ -140,7 +154,7 @@ export default function LeavesPage() {
                   { header: "員工", accessor: (r: LeaveRecord) => <span className="font-medium">{r.employeeName}</span> },
                   { header: "假別", accessor: (r: LeaveRecord) => typeLabel(r.leaveType) },
                   { header: "日期", accessor: (r: LeaveRecord) => r.fromDate === r.toDate ? r.fromDate : `${r.fromDate} ~ ${r.toDate}` },
-                  { header: "天數", accessor: (r: LeaveRecord) => `${r.totalDays} 天` },
+                  { header: "天數／時數", accessor: (r: LeaveRecord) => leaveAmount(r) },
                   { header: "事由", accessor: (r: LeaveRecord) => r.reason || "—", className: "hidden lg:table-cell max-w-[220px] truncate" },
                   { header: "狀態", accessor: (r: LeaveRecord) => <Badge variant={statusVariant(r.status)}>{LEAVE_STATUS_LABEL[r.status] || r.status}</Badge> },
                   {
@@ -207,7 +221,24 @@ export default function LeavesPage() {
                     : `到職滿半年才有特休${targetBalance.annual.next ? `，${targetBalance.annual.next.date} 起有 ${targetBalance.annual.next.days} 天` : ""}`}
                 </p>
               )}
+              {form.leaveType === "Comp Leave" && compBalance && (
+                <p className="text-xs font-medium text-primary">
+                  補休剩 {compBalance.remainingHours} 小時{compBalance.pendingHours > 0 ? `（另有 ${compBalance.pendingHours} 小時待審）` : ""}
+                  {compBalance.nextExpiry ? `，最近到期日 ${compBalance.nextExpiry}` : ""}
+                </p>
+              )}
             </div>
+            {isBereavement && (
+              <div className="space-y-1.5">
+                <Label>親屬關係</Label>
+                <Select value={form.relation} onValueChange={(v) => setForm({ ...form, relation: v })}>
+                  <SelectTrigger><SelectValue placeholder="請選擇過世的親屬" /></SelectTrigger>
+                  <SelectContent>
+                    {relations.map(r => <SelectItem key={r.code} value={r.code}>{r.label}（{r.days} 天）</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>起始日</Label>
@@ -221,17 +252,30 @@ export default function LeavesPage() {
             {singleDay && !selectedType?.calendarDays && (
               <div className="space-y-1.5">
                 <Label>時段</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[["full", "整天"], ["am", "上午半天"], ["pm", "下午半天"]].map(([value, label]) => (
+                <div className={`grid gap-2 ${selectedType?.hourly ? "grid-cols-4" : "grid-cols-3"}`}>
+                  {[["full", "整天"], ["am", "上午半天"], ["pm", "下午半天"], ...(selectedType?.hourly ? [["hours", "以小時"]] : [])].map(([value, label]) => (
                     <Button key={value} type="button" variant={form.dayPart === value ? "default" : "outline"} onClick={() => setForm({ ...form, dayPart: value })}>{label}</Button>
                   ))}
                 </div>
+                {byHours && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Input type="number" inputMode="numeric" min={1} max={8} step={1} className="w-28" value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} placeholder="1–8" />
+                    <span className="text-sm text-muted-foreground">小時（1 小時 = 1/8 天）</span>
+                  </div>
+                )}
               </div>
             )}
             <div className="space-y-1.5">
               <Label>事由（選填）</Label>
               <Textarea rows={2} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="請簡述請假事由" />
             </div>
+            {isHr && form.leaveType !== "Annual Leave" && form.leaveType !== "Comp Leave" && (
+              <div className="space-y-1.5">
+                <Label>放寬原因（超過法定上限時才需要填）</Label>
+                <Input value={form.overrideReason} onChange={(e) => setForm({ ...form, overrideReason: e.target.value })} placeholder="例如：公司同意多給 2 天事假" />
+                <p className="text-xs text-muted-foreground">人資代為建立假單也會檢查法定上限；超過時要寫原因才能送出，原因會留在假單上。</p>
+              </div>
+            )}
             <p className="text-xs text-muted-foreground">天數由系統計算，六日與行事曆上的假日不會算進去。</p>
             {formError && <div className="text-sm text-red-600 dark:text-red-400">{formError}</div>}
           </div>
@@ -271,7 +315,7 @@ function AnnualLeaveOverview({ onChanged }: { onChanged: () => void }) {
   };
 
   const settle = async (u: UnsettledGrant) => {
-    if (!window.confirm(`${u.employeeName} ${u.periodStart} ~ ${u.periodEnd} 還有 ${u.unusedDays} 天特休沒休，應折發工資 ${money(u.amount)}。\n\n確定已經發給員工了嗎？`)) return;
+    if (!window.confirm(`${u.employeeName} ${u.periodStart} ~ ${u.periodEnd} 還有 ${u.unusedDays} 天特休沒休，應折發工資 ${money(u.amount)}。\n\n如果要跟著薪水一起發，不用按這個：下次產生這位員工的薪資單時，系統會自動把這筆列入並標記結清。\n只有已經用別的方式發給員工時才按確定。確定已經發了嗎？`)) return;
     try {
       await leavesApi.settle(u.grantId);
       toast({ title: "已標記結清" });
@@ -303,7 +347,7 @@ function AnnualLeaveOverview({ onChanged }: { onChanged: () => void }) {
                 { header: "原因", accessor: (u: UnsettledGrant) => u.reason === "expired" ? "期滿" : "離職" },
                 { header: "期間", accessor: (u: UnsettledGrant) => `${u.periodStart} ~ ${u.periodEnd}` },
                 { header: "未休", accessor: (u: UnsettledGrant) => `${u.unusedDays} 天` },
-                { header: "應折發", accessor: (u: UnsettledGrant) => `${money(u.amount)}（日薪 ${money(u.dailyWage)}）` },
+                { header: "應折發", accessor: (u: UnsettledGrant) => `${money(u.amount)}（一日工資 ${money(u.dailyWage)}，含經常性津貼）` },
                 { header: "操作", accessor: (u: UnsettledGrant) => <Button size="sm" variant="outline" className="h-8" onClick={() => settle(u)}><HandCoins className="h-3.5 w-3.5 mr-1" />已發放</Button> },
               ]}
             />

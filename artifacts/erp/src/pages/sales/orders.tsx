@@ -1,3 +1,6 @@
+import { useQuery as useProjectsQuery } from "@tanstack/react-query";
+import { projectPickerLabel as projectFilterLabel } from "@/lib/select-options";
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 import { DataTable } from "@/components/shared/data-table";
@@ -12,7 +15,8 @@ import { DocWindow } from "@/components/shared/doc-window";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
 import { useInvoicePermissions } from "@/hooks/use-invoice-permissions";
-import { Plus, Pencil, Trash2, Search, FileText, Copy } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, FileText, Copy, Eye } from "lucide-react";
+import { SalesOrderPreview } from "@/components/sales/sales-order-preview";
 import { templateAppliesTo } from "@/lib/template-fields";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
 import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
@@ -47,8 +51,8 @@ const empName = (e: any) => e ? (e.fullName || e.name || `${e.firstName || ""}${
 
 const salesStatusActions: Record<string, string[]> = {
   Draft: ["Confirmed", "To Deliver", "Cancelled"],
-  Confirmed: ["To Deliver", "Cancelled"],
-  "To Deliver": ["Cancelled"],
+  Confirmed: ["To Deliver", "Draft", "Cancelled"],
+  "To Deliver": ["Draft", "Cancelled"],
   Completed: [],
   Cancelled: [],
 };
@@ -77,6 +81,7 @@ interface TemplateInfo {
 }
 
 export default function SalesOrdersPage() {
+  useCustomerAliases();
   const { canIssueInvoice } = useInvoicePermissions();
   const reloadKey = useAutoReloadKey();
   const [, navigate] = useLocation();
@@ -125,6 +130,27 @@ export default function SalesOrdersPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
   const [templateFilter, setTemplateFilter] = useState("");
+  // 按專案篩選（老闆 2026-12-04）：選主專案會連它底下的子專案一起列出；關鍵字也比對專案名稱
+  const [projectFilter, setProjectFilter] = useState("");
+  const { data: projectList } = useProjectsQuery<Array<{ id: number; name: string; parentId?: number | null }>>({
+    queryKey: ["/erp-api/projects"],
+    queryFn: async () => { const r = await fetch("/erp-api/projects", { credentials: "include" }); if (!r.ok) throw new Error("無法取得專案清單"); return r.json(); },
+    staleTime: 60_000,
+  });
+  const projectNames = useMemo(() => new Map((projectList || []).map(p => [p.id, p.name])), [projectList]);
+  const projectHit = useCallback((o: any) => {
+    if (!projectFilter) return true;
+    if (projectFilter === "none") return !o.projectId;
+    const id = Number(projectFilter);
+    return o.projectId === id || (projectList || []).some(p => p.id === o.projectId && p.parentId === id);
+  }, [projectFilter, projectList]);
+  // 只列出有銷貨單用到的專案（和它們的主專案），清單才不會太長
+  const projectOptions = useMemo(() => {
+    const used = new Set<number>();
+    for (const o of orders || []) if (o.projectId) used.add(o.projectId);
+    for (const p of projectList || []) if (used.has(p.id) && p.parentId) used.add(p.parentId);
+    return (projectList || []).filter(p => used.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
+  }, [orders, projectList]);
 
   const orderColumnDefs: ColumnDef[] = useMemo(() => [
     { key: "orderNumber", label: "訂單編號", alwaysVisible: true },
@@ -193,17 +219,23 @@ export default function SalesOrdersPage() {
       if (statusFilter && o.status !== statusFilter) return false;
       if (sourceFilter && (o.orderSource || "") !== sourceFilter) return false;
       if (templateFilter === "none" ? o.templateId : templateFilter && String(o.templateId || "") !== templateFilter) return false;
+      if (!projectHit(o)) return false;
       if (search) {
         const q = search.toLowerCase();
         const match = (o.orderNumber || "").toLowerCase().includes(q)
-          || (o.customerName || "").toLowerCase().includes(q)
+          || customerHit(o.customerName, q)
           || (o.label || "").toLowerCase().includes(q)
+          || (projectNames.get(o.projectId) || "").toLowerCase().includes(q)
+          || (o.invoiceNumbers || []).some((n: string) => n.toLowerCase().includes(q))
           || String(o.totalAmount || "").includes(q);
         if (!match) return false;
       }
       return true;
     });
-  }, [orders, dateFrom, dateTo, search, statusFilter, sourceFilter, templateFilter]);
+  }, [orders, dateFrom, dateTo, search, statusFilter, sourceFilter, templateFilter, projectHit, projectNames]);
+  // 快速預覽：記單號，不記第幾筆，清單重新整理後還是同一張
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const previewIndex = previewId === null ? -1 : filtered.findIndex((o: any) => o.id === previewId);
 
   // 分類頁籤的筆數：套用日期、狀態、來源、搜尋，但不套分類本身
   const categoryCounts = useMemo(() => {
@@ -214,16 +246,17 @@ export default function SalesOrdersPage() {
       if (dateTo && o.orderDate > dateTo) continue;
       if (statusFilter && o.status !== statusFilter) continue;
       if (sourceFilter && (o.orderSource || "") !== sourceFilter) continue;
+      if (!projectHit(o)) continue;
       if (search) {
         const q = search.toLowerCase();
-        if (!((o.orderNumber || "").toLowerCase().includes(q) || (o.customerName || "").toLowerCase().includes(q) || (o.label || "").toLowerCase().includes(q) || String(o.totalAmount || "").includes(q))) continue;
+        if (!((o.orderNumber || "").toLowerCase().includes(q) || customerHit(o.customerName, q) || (o.label || "").toLowerCase().includes(q) || (projectNames.get(o.projectId) || "").toLowerCase().includes(q) || (o.invoiceNumbers || []).some((n: string) => n.toLowerCase().includes(q)) || String(o.totalAmount || "").includes(q))) continue;
       }
       all++;
       const key = o.templateId ? String(o.templateId) : "none";
       counts.set(key, (counts.get(key) || 0) + 1);
     }
     return { all, counts };
-  }, [orders, dateFrom, dateTo, search, statusFilter, sourceFilter]);
+  }, [orders, dateFrom, dateTo, search, statusFilter, sourceFilter, projectHit, projectNames]);
   const salesTemplates = useMemo(() => templates.filter(t => templateAppliesTo(t as any, "sales") && (t.isActive || categoryCounts.counts.get(String(t.id)))), [templates, categoryCounts]);
 
   const buildExport = (): ExportOptions => ({
@@ -271,7 +304,7 @@ export default function SalesOrdersPage() {
       type: "select" as const,
       options: commonStatusActions.map(value => ({
         value,
-        label: value === "Cancelled" ? "取消（須先取消出貨單與發票）" : statusMap[value],
+        label: value === "Cancelled" ? "取消（須先取消出貨單與發票）" : value === "Draft" ? "退回草稿（不能有出貨單、發票或收款）" : statusMap[value],
       })),
     }] : []),
   ];
@@ -430,7 +463,7 @@ export default function SalesOrdersPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="銷貨單" description="校園專案銷貨管理" hint={<PageHint hintKey="sales-orders">這裡管理所有銷售訂單。一般流程：建立訂單 → 確認 → 轉出貨單 → 開發票。小提醒：請先確認客戶、品項與數量，訂單確認後才能進入後續出貨流程。</PageHint>}>
+      <PageHeader title="銷貨單" description="校園專案銷貨管理" hint={<PageHint hintKey="sales-orders">這裡管理所有銷貨單。一般流程：建立訂單 → 確認 → 轉出貨單 → 開發票。小提醒：請先確認客戶、品項與數量，訂單確認後才能進入後續出貨流程。</PageHint>}>
         <ExportMenu getExportOptions={buildExport} />
         <Button onClick={openCreate}><Plus size={16} className="mr-1" />新增銷貨單</Button>
       </PageHeader>
@@ -485,11 +518,19 @@ export default function SalesOrdersPage() {
                 {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
             </div>
+            <div>
+              <Label className="text-xs text-muted-foreground">專案</Label>
+              <select className="flex h-10 w-44 rounded-md border border-input bg-background px-3 py-2 text-sm" value={projectFilter} onChange={e => { setProjectFilter(e.target.value); batch.clearSelection(); }} data-testid="select-order-project-filter">
+                <option value="">全部</option>
+                <option value="none">（沒有專案）</option>
+                {projectOptions.map(p => <option key={p.id} value={p.id}>{projectFilterLabel(p as any)}</option>)}
+              </select>
+            </div>
             <div className="flex-1 min-w-[200px]">
               <Label className="text-xs text-muted-foreground">搜尋</Label>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input className="pl-9" placeholder="訂單編號、客戶、標籤..." value={search} onChange={e => setSearch(e.target.value)} />
+                <Input className="pl-9" placeholder="訂單編號、客戶、專案、標籤、發票號碼..." value={search} onChange={e => setSearch(e.target.value)} />
               </div>
             </div>
             <div className="text-sm text-muted-foreground pb-2">共 {filtered.length} 筆</div>
@@ -535,7 +576,8 @@ export default function SalesOrdersPage() {
                 <div className="text-muted-foreground">總額</div><div className="text-right font-medium">${Number(r.totalAmount).toLocaleString()}</div>
                 {(r.invoiceNumbers || []).length > 0 && <><div className="text-muted-foreground">發票號碼</div><div className="text-right text-xs text-blue-600 truncate">{r.invoiceNumbers.join(", ")}</div></>}
               </div>
-              <div className="flex gap-1 pt-1 border-t" onClick={e => e.stopPropagation()}>
+              <div className="flex flex-wrap gap-1 pt-1 border-t" onClick={e => e.stopPropagation()}>
+                <Button variant="ghost" size="sm" onClick={() => setPreviewId(r.id)}><Eye size={14} className="mr-1" />預覽</Button>
                 <Button variant="ghost" size="sm" onClick={() => openEdit(r)}><Pencil size={14} className="mr-1" />編輯</Button>
                 <Button variant="ghost" size="sm" onClick={() => openCopy(r)}><Copy size={14} className="mr-1" />複製</Button>
                 <Button variant="ghost" size="sm" onClick={() => openInvoice(r)}><FileText size={14} className="mr-1 text-blue-600" />綠界電子發票</Button>
@@ -611,18 +653,29 @@ export default function SalesOrdersPage() {
                 header: "操作",
                 accessor: (r: any) => (
                   <div className="flex gap-1" onClick={e => e.stopPropagation()}>
+                    <Button variant="ghost" size="icon" onClick={() => setPreviewId(r.id)} title="快速預覽" aria-label={`快速預覽 ${r.orderNumber}`}><Eye size={14} /></Button>
                     <Button variant="ghost" size="icon" onClick={() => openEdit(r)} title="編輯"><Pencil size={14} /></Button>
                     <Button variant="ghost" size="icon" onClick={() => openCopy(r)} title="複製"><Copy size={14} /></Button>
                     <Button variant="ghost" size="icon" onClick={() => openInvoice(r)} title="開立綠界電子發票" aria-label={`開立綠界電子發票：${r.orderNumber}`}><FileText size={14} className="text-blue-600" /></Button>
                     {r.orderSource !== "ecount" && <Button variant="ghost" size="icon" onClick={() => handleDelete(r)} title="刪除"><Trash2 size={14} className="text-destructive" /></Button>}
                   </div>
                 ),
-                className: "w-36",
+                className: "w-44",
               },
             ]}
           />
         </CardContent>
       </Card>
+
+      <SalesOrderPreview
+        order={previewIndex >= 0 ? filtered[previewIndex] : null}
+        statusLabel={status => statusMap[status] || status}
+        handlerName={previewIndex >= 0 ? (empName(employees.find((e: any) => e.id === filtered[previewIndex].handlerId)) || filtered[previewIndex].extraFields?.legacyStaff || "") : ""}
+        onClose={() => setPreviewId(null)}
+        onOpen={order => navigate(`/sales/orders/${order.id}`)}
+        onPrev={previewIndex > 0 ? () => setPreviewId(filtered[previewIndex - 1].id) : undefined}
+        onNext={previewIndex >= 0 && previewIndex < filtered.length - 1 ? () => setPreviewId(filtered[previewIndex + 1].id) : undefined}
+      />
 
       {/* 新增、複製、編輯都是同一個視窗（跟銷貨單明細頁的「編輯」是同一個元件） */}
       <SalesOrderFormDialog

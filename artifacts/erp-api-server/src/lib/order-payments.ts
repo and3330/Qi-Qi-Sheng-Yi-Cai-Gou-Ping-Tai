@@ -81,7 +81,7 @@ export function allocateAdvance(advance: number, invoices: Array<{ id: number; t
   return allocation;
 }
 
-export interface OrderPaymentSummary { advance: number; settled: number; paid: number; legacyPaid?: number }
+export interface OrderPaymentSummary { advance: number; settled: number; paid: number; legacyPaid?: number; channelPaid?: number }
 
 /** 舊系統搬來的歷史單，在搬進來之前就已經收（付）的金額（記在 extraFields.legacyPaid） */
 async function legacyPaidTotals(tx: any, kind: OrderKind, orderIds: number[]): Promise<Map<number, number>> {
@@ -96,17 +96,36 @@ async function legacyPaidTotals(tx: any, kind: OrderKind, orderIds: number[]): P
   return result;
 }
 
-/** 各訂單已收（已付）金額：直接對訂單的金額＋底下發票被沖銷的金額 */
+/**
+ * 經金流通路（綠界、藍新…）收的銷貨單：通路撥款進銀行、沖銷之後才算收到。
+ * 撥款作廢時欠款會退回「還沒撥款」，這裡自然就不再算進去。
+ */
+async function channelPaidTotals(tx: any, kind: OrderKind, orderIds: number[]): Promise<Map<number, number>> {
+  const result = new Map<number, number>();
+  const ids = Array.from(new Set(orderIds.filter(id => Number.isInteger(id) && id > 0)));
+  if (kind !== "sales" || ids.length === 0) return result;
+  const rows = rowsOf(await tx.execute(sql`
+    SELECT sales_order_id AS order_id, COALESCE(SUM(amount), 0) AS total
+    FROM channel_receivables
+    WHERE payout_id IS NOT NULL AND sales_order_id IN (${idList(ids)})
+    GROUP BY sales_order_id`));
+  for (const row of rows) { const total = round2(Number(row.total)); if (total > 0) result.set(Number(row.order_id), total); }
+  return result;
+}
+
+/** 各訂單已收（已付）金額：直接對訂單的金額＋底下發票被沖銷的金額＋金流通路已撥款的金額 */
 export async function orderPaymentSummaries(tx: any, kind: OrderKind, orderIds: number[]): Promise<Map<number, OrderPaymentSummary>> {
   const advances = await orderAdvanceTotals(tx, kind, orderIds);
   const invoices = await orderInvoices(tx, kind, orderIds);
   const legacy = await legacyPaidTotals(tx, kind, orderIds);
+  const channel = await channelPaidTotals(tx, kind, orderIds);
   const result = new Map<number, OrderPaymentSummary>();
   for (const id of new Set(orderIds)) {
     const advance = advances.get(id) || 0;
     const settled = round2(invoices.filter(i => i.orderId === id).reduce((sum, i) => sum + i.settled, 0));
     const legacyPaid = legacy.get(id) || 0;
-    result.set(id, { advance, settled, paid: round2(advance + settled + legacyPaid), ...(legacyPaid > 0 ? { legacyPaid } : {}) });
+    const channelPaid = channel.get(id) || 0;
+    result.set(id, { advance, settled, paid: round2(advance + settled + legacyPaid + channelPaid), ...(legacyPaid > 0 ? { legacyPaid } : {}), ...(channelPaid > 0 ? { channelPaid } : {}) });
   }
   return result;
 }
@@ -129,6 +148,8 @@ export async function advanceAllocationForInvoices(tx: any, invoices: Array<{ id
     const advances = await orderAdvanceTotals(tx, kind, orderIds);
     // 歷史單搬進來之前就收到的錢，也要算進補開的發票，發票才不會顯示成整張沒收
     for (const [id, paid] of await legacyPaidTotals(tx, kind, orderIds)) advances.set(id, round2((advances.get(id) || 0) + paid));
+    // 金流通路已撥款的錢也一樣：之後補開發票時，發票不會顯示成整張沒收
+    for (const [id, paid] of await channelPaidTotals(tx, kind, orderIds)) advances.set(id, round2((advances.get(id) || 0) + paid));
     if (advances.size === 0) continue;
     const all = await orderInvoices(tx, kind, Array.from(advances.keys()));
     for (const [orderId, advance] of advances) {

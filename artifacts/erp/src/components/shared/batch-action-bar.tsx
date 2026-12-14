@@ -40,6 +40,9 @@ export interface BatchField {
   clearable?: boolean;
 }
 
+/** 批量停用／啟用（老闆 2026-12-04：有停用開關的清單都要能勾選多筆一起停用或啟用） */
+export const ACTIVE_BATCH_FIELD: BatchField = { key: "isActive", label: "啟用／停用", type: "select", options: [{ value: "true", label: "啟用" }, { value: "false", label: "停用" }] };
+
 interface BatchActionBarProps {
   count: number;
   entityName: string;

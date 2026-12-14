@@ -194,7 +194,7 @@ export default function ProjectFinancialsPage() {
                     <CardHeader className="space-y-3 py-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <button type="button" className={chip(tab === "vouchers")} onClick={() => { setTab("vouchers"); setLimit(PAGE); }}>相關單據（{vouchers.length}）</button>
-                        <button type="button" className={chip(tab === "entries")} onClick={() => { setTab("entries"); setLimit(PAGE); }}>日記帳分錄（{entries.length}）</button>
+                        <button type="button" className={chip(tab === "entries")} onClick={() => { setTab("entries"); setLimit(PAGE); }}>會計交易分錄（{entries.length}）</button>
                         <div className="relative ml-auto w-full md:w-64">
                           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" aria-hidden />
                           <Input className="pl-9" placeholder="搜尋單號、說明、日期" value={docSearch} onChange={e => { setDocSearch(e.target.value); setLimit(PAGE); }} aria-label="搜尋單據" />

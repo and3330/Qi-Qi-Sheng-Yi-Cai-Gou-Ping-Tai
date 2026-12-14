@@ -207,3 +207,4 @@ export const db: DB = new Proxy(baseDb as any, {
 }) as DB;
 
 export * from "./schema";
+export { runAsActor, currentActorName } from "./actor";

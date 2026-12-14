@@ -8,6 +8,7 @@ import { judgeRequest } from "../../mcp/admin-guard";
 describe("AI 對話：步驟的檢查", () => {
   it("查詢類的步驟整理成固定格式", () => {
     expect(normalizeStep({ action: "find", kind: "customer", name: " 陽光幼兒園 " })).toEqual({ action: "find", kind: "customer", name: "陽光幼兒園" });
+    expect(normalizeStep({ action: "semantic", domain: "pl_monthly", from: "2026-01-01", to: "2026-10-31" })).toEqual({ action: "semantic", domain: "pl_monthly", from: "2026-01-01", to: "2026-10-31" });
     expect(normalizeStep({ action: "query", question: "本月營收" })).toEqual({ action: "query", question: "本月營收" });
     expect(normalizeStep({ action: "get", path: "/api/sales-orders/3/", query: { search: "A", bad: { x: 1 }, "no good": "x" }, show: true }))
       .toEqual({ action: "get", path: "/sales-orders/3", query: { search: "A" }, show: true });
@@ -18,7 +19,9 @@ describe("AI 對話：步驟的檢查", () => {
   it("格式不對或不認得的步驟一律不執行，並說明原因", () => {
     for (const raw of [null, "final", [], {}, { action: "delete_everything" }, { action: "find", kind: "password" }, { action: "query" },
       { action: "final", text: "" }, { action: "write", requests: [] }, { action: "quotation_pdf", quotation_id: -1 },
-      { action: "send_quotation_pdf", quotation_id: 1, email: "不是信箱" }, { action: "feature", name: "drop_tables" }]) {
+      { action: "send_quotation_pdf", quotation_id: 1, email: "不是信箱" }, { action: "feature", name: "drop_tables" },
+      { action: "semantic", domain: "hack_table", from: "2026-01-01", to: "2026-10-31" },
+      { action: "semantic", domain: "pl_monthly", from: "bad-date", to: "2026-10-31" }]) {
       const step = normalizeStep(raw);
       expect(step.action).toBe("invalid");
     }
@@ -174,6 +177,10 @@ describe("AI 對話：結果整理", () => {
     expect(pageFor("/quotations")).toEqual({ label: "開啟報價單", path: "/sales/quotations" });
     expect(pageFor("/sales-orders/3")).toEqual({ label: "開啟銷貨單", path: "/sales/orders" });
     expect(pageFor("/vouchers", { voucherType: "付款單" })?.path).toBe("/accounting/payments");
+    // 員工自助帳號只給他開得了的頁面
+    expect(pageFor("/payment-requests", undefined, "employee")?.path).toBe("/hr/my-requests");
+    expect(pageFor("/leaves/3", undefined, "employee")?.path).toBe("/hr/leaves");
+    expect(pageFor("/quotations", undefined, "employee")).toBeUndefined();
     expect(pageFor("/vouchers", { voucherType: "收款單" })?.path).toBe("/accounting/receipts");
     expect(pageFor("/something-else")).toBeUndefined();
     expect(describeCreated({ id: 12, quotationNumber: "QT00012", status: "Draft" })).toBe("單號 QT00012，編號 12，狀態 Draft");

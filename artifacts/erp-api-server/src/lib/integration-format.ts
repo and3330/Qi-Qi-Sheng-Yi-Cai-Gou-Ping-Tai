@@ -3,13 +3,13 @@
  * 所有網站都用這一種格式，ERP 才不用為每個網站各寫一套。
  */
 
-export const EVENT_KINDS = ["order", "stored_value", "refund", "expense", "payout", "asset_movement"] as const;
+export const EVENT_KINDS = ["order", "stored_value", "refund", "expense", "payout", "asset_movement", "person"] as const;
 export type EventKind = typeof EVENT_KINDS[number];
 /** 會自動入帳的單據 */
-export const SUPPORTED_KINDS: readonly EventKind[] = ["order", "stored_value", "refund", "expense", "payout", "asset_movement"];
+export const SUPPORTED_KINDS: readonly EventKind[] = ["order", "stored_value", "refund", "expense", "payout", "asset_movement", "person"];
 
 export const KIND_LABEL: Record<EventKind, string> = {
-  order: "訂單", stored_value: "儲值", refund: "退款", expense: "費用", payout: "人員報酬", asset_movement: "資產異動",
+  order: "訂單", stored_value: "儲值", refund: "退款", expense: "費用", payout: "人員報酬", asset_movement: "資產異動", person: "人員建檔",
 };
 
 /** category：客戶分類（例如商城的會員等級）；有帶就會寫進 ERP 客戶的「分類」，會員等級變了也會跟著更新 */
@@ -35,7 +35,7 @@ export interface StoredValueData { action: "topup" | "refund"; member: Party; am
 /** 人員報酬（講師費、派遣費）：只送應付金額，代扣稅款與補充保費由 ERP 算 */
 export interface PayoutData {
   type: string;
-  payee: { kind: "teacher" | "employee"; name: string; externalId?: string; employeeNumber?: string; idNumber?: string; email?: string; phone?: string; bankName?: string; bankAccountName?: string; bankAccountNumber?: string };
+  payee: { kind: "teacher" | "employee" | "supplier"; name: string; externalId?: string; employeeNumber?: string; idNumber?: string; email?: string; phone?: string; bankName?: string; bankBranch?: string; bankCode?: string; bankAccountName?: string; bankAccountNumber?: string };
   serviceDate: string;
   description?: string;
   hours?: number;
@@ -49,6 +49,21 @@ export interface RefundData { orderExternalId: string; amount: number; refundTo:
 export interface ExpenseData { type: string; description: string; amount: number; taxAmount: number; paid: boolean; payee?: string }
 export interface AssetMovementData { assetNumber?: string; serialNumber?: string; action: "checkout" | "return" | "transfer"; holder?: string; location?: string; note?: string }
 
+/**
+ * 人員建檔：對方系統新增了人，ERP 的老師或員工清單跟著新增一筆（不入帳）。
+ * role 決定進哪一張清單：teacher＝老師管理，employee＝員工管理。number 是對方系統的人員編號。
+ */
+export interface PersonData {
+  role: "teacher" | "employee" | "supplier";
+  name: string;
+  number?: string;
+  email?: string; phone?: string; idNumber?: string; birthDate?: string;
+  address?: string; registeredAddress?: string;
+  position?: string; skills?: string; referrer?: string; joinDate?: string;
+  bankName?: string; bankBranch?: string; bankCode?: string; bankAccountName?: string; bankAccountNumber?: string;
+  note?: string;
+}
+
 export interface NormalizedEvent {
   source: string;
   kind: EventKind;
@@ -56,7 +71,7 @@ export interface NormalizedEvent {
   occurredAt: string;
   amount: number;
   summary: string;
-  data: OrderData | StoredValueData | PayoutData | RefundData | ExpenseData | AssetMovementData;
+  data: OrderData | StoredValueData | PayoutData | RefundData | ExpenseData | AssetMovementData | PersonData;
 }
 
 export const STORED_VALUE_METHOD = "stored_value";
@@ -133,8 +148,8 @@ function storedValueData(raw: any): StoredValueData | string {
 }
 
 function payoutData(raw: any, occurredAt: string): PayoutData | string {
-  const kind = raw?.payee?.kind === "employee" ? "employee" : raw?.payee?.kind === "teacher" || raw?.payee?.kind === undefined ? "teacher" : null;
-  if (!kind) return "對象種類（payee.kind）只能是 teacher（外聘講師）或 employee（員工）";
+  const kind = raw?.payee?.kind === "employee" ? "employee" : raw?.payee?.kind === "supplier" ? "supplier" : raw?.payee?.kind === "teacher" || raw?.payee?.kind === undefined ? "teacher" : null;
+  if (!kind) return "對象種類（payee.kind）只能是 teacher（外聘講師）、supplier（供應商）或 employee（員工）";
   const name = text(raw?.payee?.name, 100);
   if (!name) return "領款人姓名（payee.name）必填";
   const email = text(raw?.payee?.email, 200).toLowerCase();
@@ -150,7 +165,7 @@ function payoutData(raw: any, occurredAt: string): PayoutData | string {
   const optional = (key: string, max: number) => (text(raw?.payee?.[key], max) ? { [key]: text(raw.payee[key], max) } : {});
   return {
     type: text(raw?.type, 50) || "*",
-    payee: { kind, name, ...(email ? { email } : {}), ...optional("externalId", 100), ...optional("employeeNumber", 50), ...optional("idNumber", 20), ...optional("phone", 40), ...optional("bankName", 60), ...optional("bankAccountName", 60), ...optional("bankAccountNumber", 40) },
+    payee: { kind, name, ...(email ? { email } : {}), ...optional("externalId", 100), ...optional("employeeNumber", 50), ...optional("idNumber", 20), ...optional("phone", 40), ...optional("bankName", 60), ...optional("bankBranch", 60), ...optional("bankCode", 10), ...optional("bankAccountName", 60), ...optional("bankAccountNumber", 40) },
     serviceDate, amount, incomeType: text(raw?.incomeType, 4) || "50",
     ...(hours !== undefined ? { hours } : {}), ...(rate !== undefined ? { rate } : {}),
     ...(text(raw?.description, 300) ? { description: text(raw.description, 300) } : {}),
@@ -199,6 +214,27 @@ function assetMovementData(raw: any): AssetMovementData | string {
   return { action, ...(assetNumber ? { assetNumber } : {}), ...(serialNumber ? { serialNumber } : {}), ...(holder ? { holder } : {}), ...(location ? { location } : {}), ...(text(raw?.note, 300) ? { note: text(raw.note, 300) } : {}) };
 }
 
+function personData(raw: any): PersonData | string {
+  const role = raw?.role === "employee" ? "employee" : raw?.role === "teacher" ? "teacher" : raw?.role === "supplier" ? "supplier" : null;
+  if (!role) return "人員種類（role）必填，只能是 teacher（進老師管理）、supplier（進供應商）或 employee（進員工管理）";
+  const name = text(raw?.name, 100);
+  if (!name) return "姓名（name）必填";
+  const email = text(raw?.email, 200).toLowerCase();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return "Email 格式不正確";
+  for (const [key, label] of [["birthDate", "生日"], ["joinDate", "到職日"]] as const) {
+    const value = text(raw?.[key], 40).slice(0, 10);
+    if (value && !isDate(value)) return `${label}（${key}）格式要是 YYYY-MM-DD`;
+  }
+  const optional = (key: keyof PersonData, max: number) => (text(raw?.[key], max) ? { [key]: text(raw[key], max) } : {});
+  const date = (key: "birthDate" | "joinDate") => (text(raw?.[key], 40) ? { [key]: text(raw[key], 40).slice(0, 10) } : {});
+  return {
+    role, name, ...(email ? { email } : {}),
+    ...optional("number", 40), ...optional("phone", 40), ...optional("idNumber", 20), ...date("birthDate"), ...date("joinDate"),
+    ...optional("address", 300), ...optional("registeredAddress", 300), ...optional("position", 100), ...optional("skills", 500), ...optional("referrer", 100),
+    ...optional("bankName", 60), ...optional("bankBranch", 60), ...optional("bankCode", 10), ...optional("bankAccountName", 60), ...optional("bankAccountNumber", 40), ...optional("note", 500),
+  };
+}
+
 /** 檢查並整理一筆外部單據；格式不對回傳看得懂的原因 */
 export function normalizeEvent(raw: any): { ok: true; event: NormalizedEvent } | { ok: false; error: string } {
   const source = text(raw?.source, 50).toLowerCase();
@@ -235,6 +271,11 @@ export function normalizeEvent(raw: any): { ok: true; event: NormalizedEvent } |
     const data = expenseData(raw.data);
     if (typeof data === "string") return { ok: false, error: data };
     return { ok: true, event: { source, kind, externalId, occurredAt, amount: data.amount, summary: data.description, data } };
+  }
+  if (kind === "person") {
+    const data = personData(raw.data);
+    if (typeof data === "string") return { ok: false, error: data };
+    return { ok: true, event: { source, kind, externalId, occurredAt, amount: 0, summary: `${data.role === "employee" ? "員工" : data.role === "supplier" ? "供應商" : "老師"} ${data.name}${data.number ? `（${data.number}）` : ""}`.slice(0, 200), data } };
   }
   const data = assetMovementData(raw.data);
   if (typeof data === "string") return { ok: false, error: data };

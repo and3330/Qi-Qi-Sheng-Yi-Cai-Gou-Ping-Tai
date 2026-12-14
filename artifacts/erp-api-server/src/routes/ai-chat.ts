@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { looseFilter } from "../lib/loose-match";
-import { currentTenantId } from "@workspace/erp-db";
+import { currentTenantId, db, customersTable, suppliersTable, projectsTable, departmentsTable, employeesTable } from "@workspace/erp-db";
+import { eq } from "drizzle-orm";
 import { todayTaipei } from "../lib/inventory-journal";
 import { requireAuth } from "../middleware/require-auth";
 import { resolveAiProvider, temperatureParam } from "../lib/ai-provider";
@@ -11,6 +12,17 @@ import {
   agentPrompt, capTrace, compact, describeCreated, normalizeStep, pageFor, parseImages, rankByName, reconcileReimbursementItems, signPending, tableFrom, verifyPending,
   TOOL_RESULT_PREFIX, type AgentMsg, type ChatImage, type FindKind, type PendingItem, type PendingState,
 } from "../lib/ai-agent";
+import {
+  buildCashFlowMetrics,
+  buildCrossReconciliationMetrics,
+  buildPlMonthlyMetrics,
+  buildPoSupplierMetrics,
+  buildSalesMonthlyMetrics,
+  type CashFlowInput,
+  type MonthlyPlInput,
+  type PoSupplierInput,
+  type SalesMonthlyInput,
+} from "../lib/semantic-layer";
 import { judgeRequest, trimResult } from "../mcp/admin-guard";
 import { needsReceiptReview, submitStaffReceiptReview } from "../mcp/agent-review";
 import aiAssistantRouter, { chatJson } from "./ai-assistant";
@@ -150,7 +162,7 @@ interface AgentAnswer {
   /** 這一輪產生的單號與編號；瀏覽器會放進下一輪的對話紀錄，AI 才接得上「剛剛那張」 */
   context?: string;
 }
-interface PendingView { token: string; summary: string; items: Array<{ label: string; detail: string; sensitive?: string }> }
+interface PendingView { token: string; summary: string; items: Array<{ label: string; detail: string; facts?: Array<{ label: string; value: string }>; sensitive?: string }> }
 interface ChatResult { answer: AgentAnswer; pending?: PendingView }
 interface AgentContext {
   steps: string[];
@@ -243,6 +255,51 @@ function describeItem(item: PendingItem): string {
   return [`${verb} ${item.path}`, ...fields].join("\n");
 }
 
+/**
+ * 確認卡上要給人看的重點：直接從「實際會送出去的內容」整理（金額、日期、對象、專案、明細），
+ * 不是 AI 自己寫的標題。對象、專案這些編號換成名稱，人才看得出有沒有選錯。
+ */
+const FACT_LABELS: Array<[key: string, label: string]> = [
+  ["voucherType", "單據種類"], ["voucherDate", "日期"], ["quotationDate", "日期"], ["orderDate", "日期"], ["requestDate", "日期"], ["invoiceDate", "日期"],
+  ["fromDate", "開始日"], ["toDate", "結束日"], ["leaveType", "假別"], ["date", "日期"],
+  ["totalAmount", "總金額"], ["amount", "金額"], ["payee", "付款對象"], ["name", "名稱"], ["taxId", "統一編號"],
+  ["description", "說明"], ["reason", "原因"], ["remarks", "備註"], ["status", "狀態"],
+];
+const NAME_LOOKUPS: Array<[key: string, label: string, find: (id: number) => Promise<string | undefined>]> = [
+  ["customerId", "客戶", async id => (await db.select({ name: customersTable.name }).from(customersTable).where(eq(customersTable.id, id)))[0]?.name],
+  ["supplierId", "供應商", async id => (await db.select({ name: suppliersTable.name }).from(suppliersTable).where(eq(suppliersTable.id, id)))[0]?.name],
+  ["projectId", "專案", async id => (await db.select({ name: projectsTable.name }).from(projectsTable).where(eq(projectsTable.id, id)))[0]?.name],
+  ["departmentId", "部門", async id => (await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, id)))[0]?.name],
+  ["employeeId", "員工", async id => { const [e] = await db.select({ first: employeesTable.firstName, last: employeesTable.lastName }).from(employeesTable).where(eq(employeesTable.id, id)); return e ? `${e.first}${e.last ?? ""}` : undefined; }],
+];
+const factText = (value: unknown): string => typeof value === "number" ? value.toLocaleString("zh-TW") : typeof value === "object" && value !== null ? String((value as any).name ?? JSON.stringify(value)).slice(0, 120) : String(value).slice(0, 120);
+
+async function itemFacts(item: PendingItem): Promise<Array<{ label: string; value: string }>> {
+  if (item.type !== "request") return [];
+  const body = item.body as Record<string, unknown>;
+  const facts: Array<{ label: string; value: string }> = [];
+  for (const [key, label, find] of NAME_LOOKUPS) {
+    const id = Number(body[key]);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const name = await find(id).catch(() => undefined);
+    facts.push({ label, value: name ? name : `編號 ${id}（查不到名稱，請確認）` });
+  }
+  for (const [key, label] of FACT_LABELS) {
+    const value = body[key];
+    if (value === undefined || value === null || value === "" || facts.some(f => f.label === label)) continue;
+    facts.push({ label, value: factText(value) });
+  }
+  const lines = Array.isArray(body.items) ? body.items as Array<Record<string, unknown>> : [];
+  if (lines.length > 0) {
+    facts.push({ label: "明細", value: lines.slice(0, 6).map(line => {
+      const what = line.itemName ?? line.description ?? line.summary ?? "";
+      const money = line.amount ?? (line.quantity !== undefined && line.rate !== undefined ? `${line.quantity} × ${Number(line.rate).toLocaleString("zh-TW")}` : "");
+      return [what, typeof money === "number" ? money.toLocaleString("zh-TW") : money].filter(v => v !== "" && v !== undefined).join(" ");
+    }).filter(Boolean).join("；") + (lines.length > 6 ? `…等 ${lines.length} 筆` : "") });
+  }
+  return facts.slice(0, 12);
+}
+
 function buildAnswer(ctx: AgentContext, text: string, ok = true): AgentAnswer {
   return {
     tool: "agent", ok, text,
@@ -286,6 +343,53 @@ async function runAgent(req: Request, trace: AgentMsg[], ctx: AgentContext): Pro
         const rows = listOf(result.data);
         const matches = rankByName(step.name, rows, config.names).map(row => pick(row, config.keys));
         feed({ ok: true, total: rows.length, matches, ...(matches.length === 0 ? { note: `沒有名稱相近的${config.label}，請問使用者，或確認後用 write 新增` } : {}) });
+        break;
+      }
+      case "semantic": {
+        ctx.steps.push(`Semantic Layer：${step.domain}（${step.from} ~ ${step.to}）`);
+        const range = { startDate: step.from, endDate: step.to };
+        if (step.domain === "pl_monthly") {
+          const r = await erpCall(req, "GET", "/reports/books/monthly-pl", range);
+          if (!r.ok) { feed({ ok: false, error: r.error }); break; }
+          feed({ ok: true, ...buildPlMonthlyMetrics(r.data as MonthlyPlInput) });
+          break;
+        }
+        if (step.domain === "sales_monthly") {
+          const r = await erpCall(req, "GET", "/reports/sales-analysis", { ...range, groupBy: "month" });
+          if (!r.ok) { feed({ ok: false, error: r.error }); break; }
+          feed({ ok: true, ...buildSalesMonthlyMetrics(r.data as SalesMonthlyInput) });
+          break;
+        }
+        if (step.domain === "po_supplier") {
+          const r = await erpCall(req, "GET", "/reports/purchase-analysis", { ...range, groupBy: "supplier" });
+          if (!r.ok) { feed({ ok: false, error: r.error }); break; }
+          feed({ ok: true, ...buildPoSupplierMetrics(r.data as PoSupplierInput) });
+          break;
+        }
+        if (step.domain === "cash_flow") {
+          const r = await erpCall(req, "GET", "/reports/cash-flow", range);
+          if (!r.ok) { feed({ ok: false, error: r.error }); break; }
+          feed({ ok: true, ...buildCashFlowMetrics(r.data as CashFlowInput) });
+          break;
+        }
+        // cross_reconciliation: fetch all 4 authoritative reports in parallel under caller's session/RLS
+        const [plRes, salesRes, poRes, cfRes] = await Promise.all([
+          erpCall(req, "GET", "/reports/books/monthly-pl", range),
+          erpCall(req, "GET", "/reports/sales-analysis", { ...range, groupBy: "month" }),
+          erpCall(req, "GET", "/reports/purchase-analysis", { ...range, groupBy: "supplier" }),
+          erpCall(req, "GET", "/reports/cash-flow", range),
+        ]);
+        const failed = [plRes, salesRes, poRes, cfRes].find(x => !x.ok);
+        if (failed) { feed({ ok: false, error: failed.error }); break; }
+        feed({
+          ok: true,
+          ...buildCrossReconciliationMetrics(
+            plRes.data as MonthlyPlInput,
+            salesRes.data as SalesMonthlyInput,
+            poRes.data as PoSupplierInput,
+            cfRes.data as CashFlowInput,
+          ),
+        });
         break;
       }
       case "query": {
@@ -381,7 +485,7 @@ async function runAgent(req: Request, trace: AgentMsg[], ctx: AgentContext): Pro
           answer: buildAnswer(ctx, step.summary),
           pending: {
             token: signPending(state, secret), summary: step.summary,
-            items: step.items.map(item => ({ label: item.label, detail: describeItem(item), ...(item.type === "request" && item.sensitive ? { sensitive: item.sensitive } : {}) })),
+            items: await Promise.all(step.items.map(async item => ({ label: item.label, detail: describeItem(item), facts: await itemFacts(item).catch(() => []), ...(item.type === "request" && item.sensitive ? { sensitive: item.sensitive } : {}) }))),
           },
         };
       }
@@ -471,8 +575,9 @@ async function confirmPending(req: Request, state: PendingState, ctx: AgentConte
     if (result.ok) {
       const created = describeCreated(result.data);
       ctx.notes.push(`${item.label}${created ? `（${created}）` : ""}`);
-      if (item.type === "request") ctx.link = pageFor(item.path, item.body) ?? ctx.link;
-      else ctx.link = pageFor("/quotations") ?? ctx.link;
+      const role = sessionUser(req)?.role;
+      if (item.type === "request") ctx.link = pageFor(item.path, item.body, role) ?? ctx.link;
+      else ctx.link = pageFor("/quotations", undefined, role) ?? ctx.link;
       outcomes.push({ label: item.label, ok: true, result: compactData(result.data) });
     } else {
       outcomes.push({ label: item.label, ok: false, error: result.error });

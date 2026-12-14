@@ -7,7 +7,7 @@ vi.mock("@workspace/erp-db/schema", () => ({ menuPermissionsTable: {} }));
 import { actAsUser, canBindKeyTo, machineOnly } from "./api-key-actor";
 import { requireRole, sessionEmployeeScope, sessionOnly } from "../middleware/require-auth";
 import { employeeAccessGuard } from "../middleware/employee-access-guard";
-import { userEndpointDenial, whoAmI, type UserProfile } from "../mcp/user-identity";
+import { toolDenial, userEndpointDenial, whoAmI, type UserProfile } from "../mcp/user-identity";
 import { ROLE_TOOLS } from "../mcp/identity";
 import { bearerProblem, mcpAuthHeader } from "../mcp/auth-help";
 import { customRoleApplies } from "./custom-roles";
@@ -84,6 +84,15 @@ describe("MCP 跟著使用者回答能做什麼", () => {
     expect(userEndpointDenial(p, "GET", "/customers")).toBeNull();
     expect(userEndpointDenial(p, "POST", "/customers")).toMatch(/新增/);
     expect(userEndpointDenial(p, "GET", "/purchase-orders")).toMatch(/檢視/);
+  });
+
+  it("直接寫資料的專用工具也照勾選表擋（業務被拿掉新增客戶，就不能用 create_customer）", () => {
+    const p = profile("sales", { "/sales/customers": ["view"], "/sales/quotations": ["view", "create"] });
+    expect(toolDenial(p, "search_customers", {})).toBeNull();
+    expect(toolDenial(p, "create_customer", {})).toMatch(/新增/);
+    expect(toolDenial(p, "create_quotation", {})).toBeNull();
+    expect(toolDenial(p, "get_document", { type: "vouchers", id: 1 })).not.toBeNull();
+    expect(toolDenial(profile("owner", null, true), "create_customer", {})).toBeNull();
   });
 
   it("全權角色都可以；員工自助只到自助功能", () => {

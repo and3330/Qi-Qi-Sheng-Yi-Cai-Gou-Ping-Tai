@@ -169,9 +169,9 @@ export function classifyStock(stock: number, reorderLevel: number | null, outbou
   return { daysOfSupply, status };
 }
 
-export interface SlipRow { year: number; month: number; employeeId: number; departmentId: number | null; gross: number; laborEmployer: number; healthEmployer: number; pensionEmployer: number }
+export interface SlipRow { year: number; month: number; employeeId: number; departmentId: number | null; gross: number; laborEmployer: number; healthEmployer: number; pensionEmployer: number; /** 職災保險、工資墊償基金、雇主補充保費 */ otherEmployer?: number }
 
 /** 雇主人事成本 = 應發薪資 + 勞保雇主 + 健保雇主 + 勞退雇主提繳（皆取自薪資單實際欄位） */
-export function employerCost(s: Pick<SlipRow, "gross" | "laborEmployer" | "healthEmployer" | "pensionEmployer">): number {
-  return s.gross + s.laborEmployer + s.healthEmployer + s.pensionEmployer;
+export function employerCost(s: Pick<SlipRow, "gross" | "laborEmployer" | "healthEmployer" | "pensionEmployer" | "otherEmployer">): number {
+  return s.gross + s.laborEmployer + s.healthEmployer + s.pensionEmployer + (s.otherEmployer ?? 0);
 }

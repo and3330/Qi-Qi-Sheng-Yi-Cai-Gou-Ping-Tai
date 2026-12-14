@@ -15,7 +15,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { FINANCE_ROLES } from "@/lib/roles";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
-import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
+import { BatchActionBar, type BatchField, ACTIVE_BATCH_FIELD } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
 import { SearchableSelect } from "@/components/shared/searchable-select";
 
@@ -112,7 +112,7 @@ export default function DepartmentsPage() {
           entityName="部門"
           entityEndpoint="departments"
           ids={batch.ids}
-          batchFields={[{key:"name",label:"名稱",type:"text"} as BatchField]}
+          batchFields={[ACTIVE_BATCH_FIELD, {key:"name",label:"名稱",type:"text"} as BatchField]}
           onClear={batch.clearSelection}
           onComplete={() => { queryClient.invalidateQueries({ queryKey: ["/departments"] }); refetch(); }}
         />
@@ -274,7 +274,7 @@ export default function DepartmentsPage() {
                   onValueChange={managerId => setForm(f => ({ ...f, managerId }))}
                   options={[
                     { value: "", label: "無" },
-                    ...(employees || []).map(e => ({ value: String(e.id), label: `${e.firstName} ${e.lastName}` })),
+                    ...(employees || []).filter((e: any) => !e.status || e.status === "Active" || String(e.id) === String(form.managerId)).map(e => ({ value: String(e.id), label: `${e.firstName} ${e.lastName}` })),
                   ]}
                   searchPlaceholder="搜尋員工..."
                   emptyText="找不到員工"

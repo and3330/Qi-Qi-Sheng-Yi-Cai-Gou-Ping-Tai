@@ -1,6 +1,7 @@
 import { getStripeSync, getUncachableStripeClient } from "./stripeClient";
 import { fulfillCheckoutSession, syncSubscriptionStatus } from "./billing-fulfill";
 import { logger } from "./logger";
+import { runtimeDatabaseProvider } from "@workspace/erp-db";
 
 export class WebhookHandlers {
   static async processWebhook(payload: Buffer, signature: string): Promise<void> {
@@ -10,9 +11,17 @@ export class WebhookHandlers {
         ". Ensure webhook route is registered BEFORE app.use(express.json()).",
       );
     }
-    const sync = await getStripeSync();
-    // 簽章驗證由 stripe-replit-sync 完成；驗證失敗會 throw，不會進到下面的入帳邏輯
-    await sync.processWebhook(payload, signature);
+    if (runtimeDatabaseProvider() === "supabase") {
+      // 正式站用外部資料庫，沒有 stripe 同步表：自己驗簽章，驗不過會 throw
+      const secret = process.env.STRIPE_WEBHOOK_SECRET;
+      if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not set");
+      const stripe = await getUncachableStripeClient();
+      stripe.webhooks.constructEvent(payload, signature, secret);
+    } else {
+      const sync = await getStripeSync();
+      // 簽章驗證由 stripe-replit-sync 完成；驗證失敗會 throw，不會進到下面的入帳邏輯
+      await sync.processWebhook(payload, signature);
+    }
 
     // 付款入帳：不信任 payload 內容，僅取 id 後向 Stripe API 取回正本
     try {

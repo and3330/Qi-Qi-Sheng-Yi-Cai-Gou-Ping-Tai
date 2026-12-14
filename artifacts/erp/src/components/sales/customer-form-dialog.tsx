@@ -45,10 +45,12 @@ type CustForm = {
   customerCode: string; name: string; shortName: string; email: string;
   phone: string; mobile: string; contactPerson: string; salesPerson: string;
   address: string; city: string; country: string; taxId: string; category: string; paymentTermId: string; creditLimit: string; remarks: string;
+  bankName: string; bankBranch: string; bankAccountName: string; bankAccountNumber: string;
 };
 const emptyForm: CustForm = {
   customerCode: "", name: "", shortName: "", email: "", phone: "", mobile: "",
   contactPerson: "", salesPerson: "", address: "", city: "", country: "", paymentTermId: "", creditLimit: "", taxId: "", category: "一般客戶", remarks: "",
+  bankName: "", bankBranch: "", bankAccountName: "", bankAccountNumber: "",
 };
 
 /** 要編輯的客戶；兩個頁面拿到的資料型別不同，這裡只列表單會用到的欄位 */
@@ -95,6 +97,8 @@ export function CustomerFormDialog({ open, onOpenChange, customer, onSaved }: {
       paymentTermId: c.paymentTermId ? String(c.paymentTermId) : "",
       creditLimit: c.creditLimit != null && Number(c.creditLimit) > 0 ? String(Number(c.creditLimit)) : "",
       remarks: text(c.remarks),
+      bankName: text(c.bankName), bankBranch: text(c.bankBranch),
+      bankAccountName: text(c.bankAccountName), bankAccountNumber: text(c.bankAccountNumber),
     });
     // 只在打開、或換了一個客戶時重設，避免清單重新整理把打到一半的內容蓋掉
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,6 +201,16 @@ export function CustomerFormDialog({ open, onOpenChange, customer, onSaved }: {
             <Input id="customer-credit-limit" type="number" inputMode="decimal" min="0" value={form.creditLimit} onChange={F("creditLimit")} placeholder="空白是不限" />
             <p className="mt-1 text-xs text-muted-foreground">這個客戶最多可以欠多少。欠款加上新訂單超過就不能成立訂單，老闆或財務可以個別放行。</p>
           </div>
+          <fieldset className="rounded-lg border p-3">
+            <legend className="px-1 text-sm font-medium">客戶的付款銀行</legend>
+            <p className="mb-2 text-xs text-muted-foreground">客戶平常從哪個帳戶匯款給我們。對帳時看到這個帳號或戶名，就知道是這個客戶付的。都可以不填。</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div><Label htmlFor="customer-bank-name">銀行</Label><Input id="customer-bank-name" maxLength={100} value={form.bankName} onChange={F("bankName")} placeholder="例如：台灣銀行" data-testid="input-customer-bank-name" /></div>
+              <div><Label htmlFor="customer-bank-branch">分行</Label><Input id="customer-bank-branch" maxLength={100} value={form.bankBranch} onChange={F("bankBranch")} placeholder="例如：信義分行" data-testid="input-customer-bank-branch" /></div>
+              <div><Label htmlFor="customer-bank-account-name">戶名</Label><Input id="customer-bank-account-name" maxLength={100} value={form.bankAccountName} onChange={F("bankAccountName")} data-testid="input-customer-bank-account-name" /></div>
+              <div><Label htmlFor="customer-bank-account-number">帳號</Label><Input id="customer-bank-account-number" maxLength={100} inputMode="numeric" value={form.bankAccountNumber} onChange={F("bankAccountNumber")} data-testid="input-customer-bank-account-number" /></div>
+            </div>
+          </fieldset>
           <div>
             <Label htmlFor="customer-new-remark">備註</Label>
             <p className="mb-1 text-xs text-muted-foreground">一則一則記，會自動加上今天日期、排在最上面。開報價單、銷貨單、出貨單選到這個客戶時會顯示出來，也可以一鍵帶進單據備註。</p>

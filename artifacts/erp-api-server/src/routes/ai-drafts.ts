@@ -99,7 +99,7 @@ for (const action of ["confirm", "reject"] as const) {
         let body: Record<string, unknown>;
         try { body = await validateDraft(type.data, draft.payload); }
         catch { throw new ApprovalError(400, { error: "草稿資料已失效或不符合建立條件，請重新建立草稿" }); }
-        const document = await dispatchDraftCreate(req, draftTarget(type.data), body);
+        const document = await dispatchDraftCreate(req, draftTarget(type.data, body), body);
         const [confirmed] = await db.update(aiDraftDocumentsTable).set({
           status: "confirmed", confirmedBy: req.session!.user!.id,
           confirmedAt: new Date(), resultDocumentId: document.id,

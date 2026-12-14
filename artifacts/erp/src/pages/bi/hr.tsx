@@ -70,7 +70,7 @@ export default function HrBi() {
                   </ResponsiveContainer>
                 ) : <EmptyState reason="期間內沒有可歸屬部門的薪資或出勤資料" />}
               </Panel>
-              <Panel title="業務人員訂單貢獻" description="訂單金額取自銷售訂單的業務員欄位；系統未設定獎金規則，不計算佣金">
+              <Panel title="業務人員訂單貢獻" description="訂單金額取自銷貨單的業務員欄位；系統未設定獎金規則，不計算佣金">
                 {d.salespeople.length ? (
                   <table className="w-full text-xs">
                     <thead className="text-muted-foreground"><tr className="border-b text-left"><th className="py-2">業務</th><th className="text-right">訂單金額</th><th className="text-right">雇主成本</th><th className="text-right">倍數</th></tr></thead>
@@ -85,7 +85,7 @@ export default function HrBi() {
                       ))}
                     </tbody>
                   </table>
-                ) : <EmptyState reason="期間內沒有指定業務員的銷售訂單" />}
+                ) : <EmptyState reason="期間內沒有指定業務員的銷貨單" />}
               </Panel>
             </div>
           </>

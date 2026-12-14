@@ -74,6 +74,7 @@ const SECTIONS: Section[] = [
     title: "銷售、採購與庫存",
     entries: [
       { label: "銷售分析", path: "/reports/sales-analysis", desc: "各客戶、各品項的銷售金額與趨勢" },
+      { label: "成長分析", path: "/reports/growth", desc: "營收年增率、客戶回購、現金可撐幾個月" },
       { label: "毛利分析", path: "/reports/gross-margin", desc: "各品項、各訂單的毛利" },
       biz("monthly-sales", "月銷項合計表", "每個客戶每月的含稅銷售額"),
       { label: "採購分析", path: "/reports/purchase-analysis", desc: "各供應商、各品項的採購金額" },

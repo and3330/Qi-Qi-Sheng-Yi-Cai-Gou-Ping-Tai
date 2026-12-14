@@ -234,7 +234,7 @@ function TableView({ result }: { result: AskResponse }) {
   );
 }
 
-const DOC_LABEL: Record<DocumentDraft["docType"], string> = { quotation: "報價單", sales_order: "銷售訂單", delivery_note: "出貨單" };
+const DOC_LABEL: Record<DocumentDraft["docType"], string> = { quotation: "報價單", sales_order: "銷貨單", delivery_note: "出貨單" };
 
 function DocumentDraftCard({ initial }: { initial: DocumentDraft }) {
   const { toast } = useToast();
@@ -319,7 +319,7 @@ function DocumentDraftCard({ initial }: { initial: DocumentDraft }) {
         return;
       }
 
-      // 銷售訂單：需要時先自動建立客戶
+      // 銷貨單：需要時先自動建立客戶
       let customerId = draft.customerId;
       let createdCustomerName: string | undefined;
       if (!customerId && createNewCustomer && draft.newCustomer) {
@@ -376,7 +376,7 @@ function DocumentDraftCard({ initial }: { initial: DocumentDraft }) {
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error || `HTTP ${response.status}`);
       setCreated({ id: json.id, number: json.orderNumber, customerCreated: createdCustomerName });
-      toast({ title: "銷售訂單已建立", description: `${json.orderNumber}${createdCustomerName ? `（已新建客戶：${createdCustomerName}）` : ""}` });
+      toast({ title: "銷貨單已建立", description: `${json.orderNumber}${createdCustomerName ? `（已新建客戶：${createdCustomerName}）` : ""}` });
     } catch (e: any) {
       toast({ title: "建立失敗", description: e.message, variant: "destructive" });
     } finally { setCreating(false); }
@@ -445,11 +445,11 @@ function DocumentDraftCard({ initial }: { initial: DocumentDraft }) {
         </div>
       )}
       <div className="grid md:grid-cols-3 gap-3">
-        <div><Label>單據類型</Label><select className="w-full border rounded-md px-3 py-2 text-sm" value={draft.docType} onChange={e => setDraft(d => ({ ...d, docType: e.target.value as DocumentDraft["docType"] }))}><option value="quotation">報價單</option><option value="sales_order">銷售訂單</option><option value="delivery_note">出貨單</option></select></div>
+        <div><Label>單據類型</Label><select className="w-full border rounded-md px-3 py-2 text-sm" value={draft.docType} onChange={e => setDraft(d => ({ ...d, docType: e.target.value as DocumentDraft["docType"] }))}><option value="quotation">報價單</option><option value="sales_order">銷貨單</option><option value="delivery_note">出貨單</option></select></div>
         <div><Label>客戶</Label><LookupSelect className="w-full border rounded-md px-3 py-2 text-sm" value={draft.customerId || ""} onChange={e => { const id = Number(e.target.value) || null; setDraft(d => ({ ...d, customerId: id })); if (id) setCreateNewCustomer(false); }}><option value="">{createNewCustomer ? `（自動新建：${draft.newCustomer?.name}）` : "請選擇"}</option>{customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</LookupSelect></div>
         <div><Label>日期</Label><Input type="date" value={draft.date} onChange={e => setDraft(d => ({ ...d, date: e.target.value }))} /></div>
         {isImport && <div><Label>有效期限</Label><Input type="date" value={draft.validUntil || ""} onChange={e => setDraft(d => ({ ...d, validUntil: e.target.value }))} /></div>}
-        {isImport && <div><Label>部門</Label><LookupSelect className="w-full border rounded-md px-3 py-2 text-sm" value={departmentId || ""} onChange={e => setDepartmentId(Number(e.target.value) || null)}><option value="">無</option>{selectableDepartments(departments, departmentId).map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}</LookupSelect></div>}
+        {isImport && <div><Label>部門 *</Label><LookupSelect className="w-full border rounded-md px-3 py-2 text-sm" value={departmentId || ""} onChange={e => { const id = Number(e.target.value); if (id) setDepartmentId(id); }}>{selectableDepartments(departments, departmentId).map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}</LookupSelect></div>}
         <div className={isImport ? "" : "md:col-span-3"}><Label>專案</Label><select className="w-full border rounded-md px-3 py-2 text-sm" value={draft.projectId || ""} onChange={e => setDraft(d => ({ ...d, projectId: Number(e.target.value) || null }))}><option value="">無</option>{selectableProjects(projects, draft.projectId).map(p => <option key={p.id} value={p.id}>{projectPickerLabel(p)}</option>)}</select></div>
       </div>
       <div className="space-y-2">
@@ -589,7 +589,7 @@ function ReimbursementCard({ initial }: { initial: ReimburseDraft }) {
       .then((m) => { setDepartments(m.departments || []); setProjects(m.projects || []); setSuppliers(m.suppliers || []); })
       .catch(() => { setDepartments([]); setProjects([]); setSuppliers([]); });
     if (!isEmployee) {
-      fetch(`/erp-api/employees`, { credentials: "include" }).then(r => r.ok ? r.json() : []).then(setEmployees).catch(() => setEmployees([]));
+      fetch(`/erp-api/employees`, { credentials: "include" }).then(r => r.ok ? r.json() : []).then((rows: any[]) => setEmployees(rows.filter(e => !e.status || e.status === "Active"))).catch(() => setEmployees([]));
     }
   }, [isEmployee]);
 
@@ -817,7 +817,7 @@ export default function AiAssistantPage() {
     mutationFn: async (q: string): Promise<{ result?: AskResponse; draft?: DocumentDraft; customerDraft?: CustomerDraft; clarify?: string[] }> => {
       const pending = pendingClarifyRef.current;
       const customerIntent = !pending && /(新增|建立|新建|加一?個|幫我建)[^，。]{0,6}客戶/.test(q);
-      const documentIntent = !pending && !customerIntent && /(報價|銷售訂單|開單|出貨|(開|建立?).{0,4}(報價|訂單|出貨))/.test(q);
+      const documentIntent = !pending && !customerIntent && /(報價|銷貨單|銷售訂單|開單|出貨|(開|建立?).{0,4}(報價|訂單|出貨))/.test(q);
       const kind: "doc" | "customer" | null = pending ? pending.kind : customerIntent ? "customer" : documentIntent ? "doc" : null;
       const text = pending ? `${pending.text}\n補充：${q}` : q;
       const endpoint = kind === "customer" ? "customer-draft" : kind === "doc" ? "document-draft" : "ask";
@@ -968,8 +968,8 @@ export default function AiAssistantPage() {
     <div className="flex flex-col h-[calc(100vh-8rem)] max-w-5xl" data-testid="page-ai-assistant">
       <div className="flex items-center justify-between mb-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Sparkles className="h-6 w-6 text-primary" /> {isEmployee ? "AI 拍照報銷" : "AI 智能查詢助理"} <PageHint hintKey="ai-assistant">{isEmployee ? "把發票或收據拍照上傳，AI 會自動讀取內容並幫你分類，確認後即完成報銷送簽。金額與內容請務必核對後再送出。" : "這裡可以用日常中文查詢系統資料，也能先產生報價單或銷售訂單草稿，或上傳發票照片一鍵報銷。輸入完整的期間、對象與想看的數字，確認結果後再採取行動。小提醒：AI 可能誤解問題，金額與草稿內容請務必人工核對後再儲存。"}</PageHint></h1>
-          <p className="text-sm text-muted-foreground mt-1">{isEmployee ? "拍下發票或收據，AI 自動辨識並完成報銷申請；送出前都可以修改。" : "用中文查詢資料、產生報價單／銷售訂單草稿，或上傳發票照片一鍵報銷；確認前不會寫入系統。"}</p>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><Sparkles className="h-6 w-6 text-primary" /> {isEmployee ? "AI 拍照報銷" : "AI 智能查詢助理"} <PageHint hintKey="ai-assistant">{isEmployee ? "把發票或收據拍照上傳，AI 會自動讀取內容並幫你分類，確認後即完成報銷送簽。金額與內容請務必核對後再送出。" : "這裡可以用日常中文查詢系統資料，也能先產生報價單或銷貨單草稿，或上傳發票照片一鍵報銷。輸入完整的期間、對象與想看的數字，確認結果後再採取行動。小提醒：AI 可能誤解問題，金額與草稿內容請務必人工核對後再儲存。"}</PageHint></h1>
+          <p className="text-sm text-muted-foreground mt-1">{isEmployee ? "拍下發票或收據，AI 自動辨識並完成報銷申請；送出前都可以修改。" : "用中文查詢資料、產生報價單／銷貨單草稿，或上傳發票照片一鍵報銷；確認前不會寫入系統。"}</p>
         </div>
       </div>
 
@@ -1107,7 +1107,7 @@ export default function AiAssistantPage() {
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
-            placeholder="可查詢資料、開報價單／銷售訂單／出貨單，或說「幫我建立客戶：ＸＸ公司」"
+            placeholder="可查詢資料、開報價單／銷貨單／出貨單，或說「幫我建立客戶：ＸＸ公司」"
             className="resize-none min-h-[44px] max-h-32"
             disabled={ask.isPending}
             data-testid="input-question"

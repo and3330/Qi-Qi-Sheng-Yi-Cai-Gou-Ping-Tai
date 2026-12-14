@@ -17,5 +17,6 @@ export interface CreateVoucherBody {
   customerId?: number;
   supplierId?: number;
   employeeId?: number;
+  teacherId?: number;
   items: CreateVoucherBodyItemsItem[];
 }

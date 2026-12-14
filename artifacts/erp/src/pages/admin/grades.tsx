@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Pencil, Trash2 } from "lucide-react";
 import { adminApi, type Grade } from "@/lib/api";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
-import { BatchActionBar } from "@/components/shared/batch-action-bar";
+import { BatchActionBar, ACTIVE_BATCH_FIELD } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
 import { useAutoReloadKey } from "@/lib/auto-refresh";
 
@@ -98,7 +98,7 @@ export default function GradesPage() {
           entityName="職級"
           entityEndpoint="grades"
           ids={batch.ids}
-          batchFields={[]}
+          batchFields={[ACTIVE_BATCH_FIELD]}
           onClear={batch.clearSelection}
           onComplete={() => load()}
         />

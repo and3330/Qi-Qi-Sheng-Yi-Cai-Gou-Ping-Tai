@@ -9,7 +9,8 @@ import { activeChannels, addReceivable, receivableAccount, splitByChannel } from
 import { logStockMovement } from "./stock-ledger";
 import { logger } from "./logger";
 import { processAssetMovement, processExpense, processPayout, processRefund } from "./integration-process-more";
-import { KIND_LABEL, STORED_VALUE_METHOD, SUPPORTED_KINDS, allocateLines, paymentSplit, taxOf, type EventKind, type AssetMovementData, type ExpenseData, type OrderData, type Party, type PayoutData, type RefundData, type StoredValueData } from "./integration-format";
+import { processPerson } from "./integration-person";
+import { KIND_LABEL, STORED_VALUE_METHOD, SUPPORTED_KINDS, allocateLines, paymentSplit, taxOf, type EventKind, type AssetMovementData, type ExpenseData, type OrderData, type Party, type PayoutData, type PersonData, type RefundData, type StoredValueData } from "./integration-format";
 
 /**
  * 把收件匣裡的一筆外部單據變成 ERP 的單據與分錄。
@@ -244,6 +245,7 @@ export async function processEvent(
         case "payout": result = await processPayout(tx, source, event, event.payload as PayoutData); break;
         case "refund": result = await processRefund(tx, source, event, event.payload as RefundData); break;
         case "expense": result = await processExpense(tx, source, event, event.payload as ExpenseData); break;
+        case "person": result = await processPerson(tx, source, event, event.payload as PersonData); break;
         default: result = await processAssetMovement(tx, source, event, event.payload as AssetMovementData);
       }
       const [updated] = await tx.update(integrationEventsTable).set({

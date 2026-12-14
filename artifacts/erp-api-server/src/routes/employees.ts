@@ -57,6 +57,17 @@ function readEmployeeExtras(body: any): { error: string } | { values: Record<str
     if (!Number.isInteger(n) || n < 0 || n > 6) return { error: "勞退自提比例請填 0 到 6（%）" };
     values.pensionSelfRate = n;
   }
+  // 申報的投保薪資（勞保／健保／勞退）與每月扣繳稅額：留空 = 沒申報／不扣
+  for (const [key, label] of [
+    ["laborInsuredSalary", "勞保投保薪資"], ["healthInsuredSalary", "健保投保金額"],
+    ["pensionInsuredSalary", "勞退提繳工資"], ["incomeTaxWithholding", "每月扣繳稅額"],
+  ] as const) {
+    if (!has(key)) continue;
+    if (blank(body[key])) { values[key] = null; continue; }
+    const n = Number(body[key]);
+    if (!Number.isInteger(n) || n < 0 || n > 10_000_000) return { error: `${label}請填 0 以上的整數，或留空` };
+    values[key] = n;
+  }
   for (const [key, label] of [["resignationDate", "離職日"], ["birthDate", "生日"]] as const) {
     if (!has(key)) continue;
     if (blank(body[key])) values[key] = null;
@@ -78,9 +89,14 @@ async function gradeProblem(gradeId: unknown): Promise<string | null> {
 }
 
 /** 員工離職後，綁定的登入帳號要一起停用，避免離職的人還能登入 */
-async function deactivateAccounts(employeeIds: number[]): Promise<void> {
+/** 登入帳號表不受資料庫的公司隔離保護，每次都要自己加公司條件，否則會動到別家公司的帳號 */
+function ownAccounts(tenantId: number, employeeIds: number[]) {
+  return and(eq(adminUsersTable.tenantId, tenantId), inArray(adminUsersTable.employeeId, employeeIds));
+}
+
+async function deactivateAccounts(tenantId: number, employeeIds: number[]): Promise<void> {
   if (employeeIds.length === 0) return;
-  await db.update(adminUsersTable).set({ isActive: false }).where(inArray(adminUsersTable.employeeId, employeeIds));
+  await db.update(adminUsersTable).set({ isActive: false }).where(ownAccounts(tenantId, employeeIds));
 }
 
 const router: IRouter = Router();
@@ -124,6 +140,10 @@ router.get("/employees", async (req, res): Promise<void> => {
       gradeName: gradesTable.name,
       healthInsuranceDependents: employeesTable.healthInsuranceDependents,
       pensionSelfRate: employeesTable.pensionSelfRate,
+      laborInsuredSalary: employeesTable.laborInsuredSalary,
+      healthInsuredSalary: employeesTable.healthInsuredSalary,
+      pensionInsuredSalary: employeesTable.pensionInsuredSalary,
+      incomeTaxWithholding: employeesTable.incomeTaxWithholding,
       geofenceExempt: employeesTable.geofenceExempt,
       resignationDate: employeesTable.resignationDate,
       birthDate: employeesTable.birthDate,
@@ -149,7 +169,7 @@ router.get("/employees", async (req, res): Promise<void> => {
     ...e,
     salary: isHr ? (e.salary ? Number(e.salary) : null) : null,
     // 個人資料與投保設定只給人資／財務看
-    ...(isHr ? {} : { healthInsuranceDependents: null, pensionSelfRate: null, birthDate: null, emergencyContact: null, emergencyPhone: null }),
+    ...(isHr ? {} : { healthInsuranceDependents: null, pensionSelfRate: null, laborInsuredSalary: null, healthInsuredSalary: null, pensionInsuredSalary: null, incomeTaxWithholding: null, birthDate: null, emergencyContact: null, emergencyPhone: null }),
     seniority: seniorityText(e.dateOfJoining, e.resignationDate && e.resignationDate < today ? e.resignationDate : today),
   })));
 });
@@ -284,7 +304,7 @@ router.post("/employees/batch-update", requireRole(...HR_ROLES), async (req, res
     // 批次改成離職：還沒填離職日的補上今天，並停用登入帳號
     await db.update(employeesTable).set({ resignationDate: taipeiToday() })
       .where(and(inArray(employeesTable.id, ids), sql`${employeesTable.resignationDate} IS NULL`));
-    await deactivateAccounts(ids.map(Number).filter(Number.isInteger));
+    await deactivateAccounts(reqTenantId(req), ids.map(Number).filter(Number.isInteger));
   }
 
   const updated = await db.update(employeesTable)
@@ -309,7 +329,7 @@ router.post("/employees/batch-delete", requireRole(...HR_ROLES), async (req, res
   }
 
   // 先停用所有關聯的登入帳號
-  await db.update(adminUsersTable).set({ isActive: false }).where(inArray(adminUsersTable.employeeId, ids));
+  await deactivateAccounts(reqTenantId(req), ids.map(Number).filter(Number.isInteger));
 
   const deletedIds: number[] = [];
   const failed: { id: number; name: string; reason: string }[] = [];
@@ -431,7 +451,7 @@ router.patch("/employees/:id", requireRole(...HR_ROLES), async (req, res): Promi
     throw err;
   }
   if (!emp) { res.status(404).json({ error: "Employee not found" }); return; }
-  if (emp.status === "Inactive") await deactivateAccounts([emp.id]);
+  if (emp.status === "Inactive") await deactivateAccounts(reqTenantId(req), [emp.id]);
   res.json({ ...emp, salary: emp.salary ? Number(emp.salary) : null, departmentName: null });
 });
 
@@ -439,7 +459,7 @@ router.delete("/employees/:id", requireRole(...HR_ROLES), async (req, res): Prom
   const params = DeleteEmployeeParams.safeParse(req.params);
   if (!params.success) { res.status(400).json({ error: params.error.message }); return; }
   // 先停用相關登入帳號（FK ON DELETE SET NULL 會自動解除綁定，但保留密碼以防誤刪）
-  await db.update(adminUsersTable).set({ isActive: false }).where(eq(adminUsersTable.employeeId, params.data.id));
+  await deactivateAccounts(reqTenantId(req), [params.data.id]);
   try {
     const [emp] = await db.delete(employeesTable).where(eq(employeesTable.id, params.data.id)).returning();
     if (!emp) { res.status(404).json({ error: "Employee not found" }); return; }
@@ -471,7 +491,7 @@ router.post("/employees/:id/account", requireRole("owner", "admin", "super_admin
   const [emp] = await db.select().from(employeesTable).where(eq(employeesTable.id, id));
   if (!emp) { res.status(404).json({ error: "Employee not found" }); return; }
 
-  const [existing] = await db.select().from(adminUsersTable).where(eq(adminUsersTable.employeeId, id));
+  const [existing] = await db.select().from(adminUsersTable).where(ownAccounts(reqTenantId(req), [id]));
   if (existing) { res.status(409).json({ error: "此員工已綁定登入帳號" }); return; }
 
   const finalUsername = accountName(username || emp.employeeId || emp.email);
@@ -507,7 +527,7 @@ router.post("/employees/:id/account", requireRole("owner", "admin", "super_admin
 router.delete("/employees/:id/account", requireRole("owner", "admin", "super_admin", "hr_admin"), async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const result = await db.delete(adminUsersTable).where(eq(adminUsersTable.employeeId, id)).returning({ id: adminUsersTable.id });
+  const result = await db.delete(adminUsersTable).where(ownAccounts(reqTenantId(req), [id])).returning({ id: adminUsersTable.id });
   if (result.length === 0) { res.status(404).json({ error: "此員工未綁定登入帳號" }); return; }
   for (const account of result) await removeUserFromCustomRoles(reqTenantId(req), account.id);
   res.sendStatus(204);

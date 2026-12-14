@@ -4,7 +4,7 @@ const { runWithTenant } = vi.hoisted(() => ({
   runWithTenant: vi.fn(),
 }));
 
-vi.mock("@workspace/erp-db", () => ({ runWithTenant }));
+vi.mock("@workspace/erp-db", () => ({ runWithTenant, runAsActor: (_name: unknown, fn: () => unknown) => fn() }));
 
 import { tenantContext } from "../tenant-context";
 

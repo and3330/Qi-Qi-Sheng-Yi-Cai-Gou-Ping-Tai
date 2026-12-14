@@ -53,11 +53,11 @@ export default function ProductionPlanningPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="生產計畫" description="從銷售訂單自動產生工單" />
+      <PageHeader title="生產計畫" description="從銷貨單自動產生工單" />
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">已確認的銷售訂單</CardTitle>
+          <CardTitle className="text-base">已確認的銷貨單</CardTitle>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
@@ -69,7 +69,7 @@ export default function ProductionPlanningPage() {
             </tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-400">載入中...</td></tr>
-              : orders.length === 0 ? <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-400">目前沒有可用的銷售訂單</td></tr>
+              : orders.length === 0 ? <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-400">目前沒有可用的銷貨單</td></tr>
               : orders.map(o => (
                 <tr key={o.id} className="border-b hover:bg-gray-50">
                   <td className="px-4 py-2 font-mono">{o.orderNumber}</td>

@@ -14,6 +14,8 @@ export interface SessionUser {
   companyCode?: string | null;
   /** 套用的自訂角色：每個功能頁允許的動作（view／create／edit／delete）；沒有套用時是 null */
   customRole?: { id: string; name: string; permissions: Record<string, string[]> } | null;
+  /** 平台管理員正用這個帳號的身分看畫面時，原本是誰 */
+  impersonatedBy?: { id: number; username: string; displayName: string } | null;
 }
 
 interface AuthCtx {

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Pencil, Trash2, MapPin, LocateFixed } from "lucide-react";
+import { Pencil, Trash2, MapPin, LocateFixed, Nfc, Copy, RefreshCw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useAutoReloadKey } from "@/lib/auto-refresh";
 
@@ -25,6 +25,48 @@ export default function ClockInLocationsPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const [nfcFor, setNfcFor] = useState<ClockInLocation | null>(null);
+  const [nfcBusy, setNfcBusy] = useState(false);
+
+  /** 寫進貼紙的網址：碰了貼紙就會開這一頁 */
+  const nfcUrl = (token: string) =>
+    `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/nfc/${token}`;
+
+  const applyNfc = (updated: ClockInLocation) => {
+    setLocations(list => list.map(l => (l.id === updated.id ? updated : l)));
+    setNfcFor(updated);
+  };
+
+  const generateNfc = async (l: ClockInLocation) => {
+    if (l.nfcToken && !window.confirm("重新產生後，現在貼著的舊貼紙會立刻失效，要重新寫一張。確定嗎？")) return;
+    setNfcBusy(true);
+    try {
+      applyNfc(await clockInLocationsApi.createNfcToken(l.id));
+      toast({ title: "已產生 NFC 打卡網址" });
+    } catch (e: any) {
+      toast({ title: "產生失敗", description: e.message, variant: "destructive" });
+    } finally { setNfcBusy(false); }
+  };
+
+  const disableNfc = async (l: ClockInLocation) => {
+    if (!window.confirm("停用後，這個地點的貼紙會立刻失效。確定嗎？")) return;
+    setNfcBusy(true);
+    try {
+      applyNfc(await clockInLocationsApi.removeNfcToken(l.id));
+      toast({ title: "已停用 NFC 貼紙" });
+    } catch (e: any) {
+      toast({ title: "停用失敗", description: e.message, variant: "destructive" });
+    } finally { setNfcBusy(false); }
+  };
+
+  const copyNfcUrl = async (token: string) => {
+    try {
+      await navigator.clipboard.writeText(nfcUrl(token));
+      toast({ title: "已複製網址" });
+    } catch {
+      toast({ title: "複製失敗，請長按網址手動複製", variant: "destructive" });
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -124,6 +166,14 @@ export default function ClockInLocationsPage() {
                 ),
               },
               {
+                header: "NFC 貼紙",
+                accessor: (l: ClockInLocation) => (
+                  <Button variant="outline" size="sm" onClick={() => setNfcFor(l)} data-testid={`nfc-open-${l.id}`}>
+                    <Nfc className="h-4 w-4 mr-1" /> {l.nfcToken ? "查看網址" : "設定"}
+                  </Button>
+                ),
+              },
+              {
                 header: "",
                 accessor: (l: ClockInLocation) => (
                   <div className="flex gap-1 justify-end">
@@ -160,6 +210,52 @@ export default function ClockInLocationsPage() {
           />
         </CardContent>
       </Card>
+
+      <Dialog open={!!nfcFor} onOpenChange={open => { if (!open) setNfcFor(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>NFC 貼紙打卡：{nfcFor?.name}</DialogTitle>
+          </DialogHeader>
+          {nfcFor && (
+            <div className="space-y-4 text-sm">
+              {nfcFor.nfcToken ? (
+                <>
+                  <div>
+                    <label className="font-medium mb-1 block">寫進貼紙的網址</label>
+                    <div className="flex gap-2">
+                      <Input readOnly value={nfcUrl(nfcFor.nfcToken)} className="font-mono text-xs" data-testid="nfc-url" onFocus={e => e.target.select()} />
+                      <Button variant="outline" size="sm" onClick={() => copyNfcUrl(nfcFor.nfcToken!)}><Copy className="h-4 w-4 mr-1" />複製</Button>
+                    </div>
+                  </div>
+                  <ol className="list-decimal pl-5 space-y-1 text-muted-foreground">
+                    <li>準備一張空白 NFC 貼紙（NTAG213 或 NTAG215）。</li>
+                    <li>手機裝「NFC Tools」這類寫入工具，選「寫入」→「新增紀錄」→「網址」，貼上上面的網址。</li>
+                    <li>手機靠近貼紙完成寫入，再把貼紙貼在辦公室門口。</li>
+                    <li>員工的手機先登入過系統，之後碰一下貼紙、點跳出來的通知就打卡。</li>
+                  </ol>
+                  <p className="text-muted-foreground">
+                    網址被抄走也沒關係：打卡時還會檢查手機定位，要在「{nfcFor.name}」的 {nfcFor.radiusMeters} 公尺內才算數。
+                  </p>
+                  <div className="flex justify-between gap-2">
+                    <Button variant="ghost" size="sm" className="text-red-600" onClick={() => disableNfc(nfcFor)} disabled={nfcBusy}>停用貼紙</Button>
+                    <Button variant="outline" size="sm" onClick={() => generateNfc(nfcFor)} disabled={nfcBusy}><RefreshCw className="h-4 w-4 mr-1" />重新產生（作廢舊貼紙）</Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-muted-foreground">
+                    產生一組打卡網址，寫進 NFC 貼紙後貼在辦公室。員工到了用手機碰一下，就會打開系統並完成打卡。
+                  </p>
+                  {!nfcFor.isActive && <p className="text-amber-700">這個地點目前是停用狀態，要先啟用貼紙才會有效。</p>}
+                  <div className="flex justify-end">
+                    <Button onClick={() => generateNfc(nfcFor)} disabled={nfcBusy} data-testid="nfc-generate"><Nfc className="h-4 w-4 mr-1" />產生打卡網址</Button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>

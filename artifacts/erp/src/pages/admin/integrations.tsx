@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { call, money, post, selectClass } from "@/lib/call";
 import { ChannelsTab } from "./integration-channels";
+import { readPayoutLink } from "@/lib/bank-channel";
 
 interface Source {
   id: number; code: string; name: string; apiKeyId: number | null; apiKeyName: string | null; isActive: boolean; note: string | null;
@@ -48,6 +49,8 @@ const numberOrNull = (value: string) => (value ? Number(value) : null);
 
 export default function IntegrationsPage() {
   const { toast } = useToast();
+  // 從銀行對帳的「撥款沖銷」點進來：直接開在金流通路分頁
+  const [fromBank] = useState(() => readPayoutLink(window.location.search));
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("failed");
   const [sourceFilter, setSourceFilter] = useState("");
@@ -143,7 +146,7 @@ export default function IntegrationsPage() {
         <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">會員儲值餘額合計</p><p className="text-2xl font-semibold tabular-nums">{money(storedValue?.totalBalance)}</p></CardContent></Card>
       </div>
 
-      <Tabs defaultValue="inbox">
+      <Tabs defaultValue={fromBank ? "channels" : "inbox"}>
         <TabsList className="flex h-auto flex-wrap justify-start">
           <TabsTrigger value="inbox">收件匣</TabsTrigger>
           <TabsTrigger value="sources">來源</TabsTrigger>
@@ -260,7 +263,7 @@ export default function IntegrationsPage() {
           </CardContent></Card>
         </TabsContent>
 
-        <TabsContent value="channels"><ChannelsTab /></TabsContent>
+        <TabsContent value="channels"><ChannelsTab fromBank={fromBank} /></TabsContent>
 
         <TabsContent value="format">
           <Card><CardContent className="p-4 space-y-4 text-sm">

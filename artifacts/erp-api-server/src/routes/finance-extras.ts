@@ -5,7 +5,9 @@ import { requireAuth, requireRole } from "../middleware/require-auth";
 import { todayTaipei } from "../lib/inventory-journal";
 import { isRealDate } from "../lib/cash-accounts";
 import { scheduleStatus } from "../lib/payment-terms";
-import { FREQUENCIES, budgetVariance, daysBetween, dunningLevel, nextRunAfter, recurringProblem, spreadAnnual } from "../lib/finance-extras";
+import { FREQUENCIES, daysBetween, dunningLevel, nextRunAfter, recurringProblem, spreadAnnual } from "../lib/finance-extras";
+import { parseBudgetScope, planBudgetCopy, type BudgetScope } from "../lib/budget-dimensions";
+import { budgetScopeColumns, budgetScopeName, budgetScopeWhere, loadBudgetAccounts, loadBudgetComparison, loadBudgetScopes } from "../lib/budget-data";
 
 const router: IRouter = Router();
 const FINANCE = ["owner", "admin", "finance_admin", "accountant"] as const;
@@ -206,55 +208,37 @@ router.post("/recurring-invoices/:id/skip", async (req, res): Promise<void> => {
   res.json(row);
 });
 
-// ───────────── 預算（分科目、分月） ─────────────
+// ───────────── 預算（分科目、分月，可再分部門或專案） ─────────────
 
-/** 一個年度所有收入、費用科目的每月預算與實際 */
+const parseYear = (value: unknown): number | null => {
+  const year = Number(value);
+  return Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : null;
+};
+
+/** 讀出範圍並確認那個部門或專案存在；有問題就直接回 400 並回傳 null */
+async function resolveBudgetScope(input: { departmentId?: unknown; projectId?: unknown } | undefined, res: { status: (code: number) => { json: (body: unknown) => void } }): Promise<{ scope: BudgetScope; scopeName: string } | null> {
+  const scope = parseBudgetScope(input);
+  if ("error" in scope) { res.status(400).json({ error: scope.error }); return null; }
+  const scopeName = await budgetScopeName(scope);
+  if (scopeName === null) { res.status(400).json({ error: scope.kind === "department" ? "找不到這個部門" : "找不到這個專案" }); return null; }
+  return { scope, scopeName };
+}
+
+/** 一個年度所有收入、費用科目的每月預算與實際。不帶部門、專案＝全公司；帶 departmentId 或 projectId＝那個部門或專案 */
 router.get("/budgets", async (req, res): Promise<void> => {
-  const year = Number(req.query.year);
-  if (!Number.isInteger(year) || year < 2000 || year > 2100) { res.status(400).json({ error: "年度格式不正確" }); return; }
-  const [accounts, budgets, actualResult] = await Promise.all([
-    db.select({ id: accountsTable.id, accountNumber: accountsTable.accountNumber, accountName: accountsTable.accountName, accountType: accountsTable.accountType })
-      .from(accountsTable).where(and(eq(accountsTable.isGroup, false), inArray(accountsTable.accountType, ["Income", "Expense"]))).orderBy(accountsTable.accountNumber),
-    db.select().from(budgetsTable).where(eq(budgetsTable.fiscalYear, year)),
-    db.execute(sql`
-      SELECT (l->>'accountId')::int AS "accountId", substring(je.entry_date from 6 for 2)::int AS month,
-             COALESCE(SUM((l->>'debit')::numeric), 0)::float AS debit, COALESCE(SUM((l->>'credit')::numeric), 0)::float AS credit
-      FROM journal_entries je, jsonb_array_elements(je.lines) l
-      WHERE je.status <> 'Draft' AND je.entry_date >= ${`${year}-01-01`} AND je.entry_date <= ${`${year}-12-31`} AND (l->>'accountId') IS NOT NULL
-      GROUP BY 1, 2`),
-  ]);
-  const actualRows = ((actualResult as any).rows ?? actualResult) as Array<{ accountId: number; month: number; debit: number; credit: number }>;
-  const today = todayTaipei();
-  const throughMonth = year < Number(today.slice(0, 4)) ? 12 : year > Number(today.slice(0, 4)) ? 0 : Number(today.slice(5, 7));
-  const rows = accounts.map(account => {
-    const budget = Array.from({ length: 12 }, () => 0);
-    const actual = Array.from({ length: 12 }, () => 0);
-    for (const b of budgets) if (b.accountId === account.id && b.month >= 1 && b.month <= 12) budget[b.month - 1] = Number(b.amount);
-    for (const a of actualRows) {
-      if (Number(a.accountId) !== account.id || a.month < 1 || a.month > 12) continue;
-      // 收入科目：貸方減借方；費用科目：借方減貸方
-      actual[a.month - 1] = round2(account.accountType === "Income" ? a.credit - a.debit : a.debit - a.credit);
-    }
-    const annualBudget = round2(budget.reduce((s, n) => s + n, 0));
-    const ytdBudget = round2(budget.slice(0, throughMonth).reduce((s, n) => s + n, 0));
-    const ytdActual = round2(actual.reduce((s, n) => s + n, 0));
-    return { ...account, budget, actual, annualBudget, ytdBudget, ytdActual, ...budgetVariance(account.accountType, ytdBudget, ytdActual) };
-  }).filter(r => r.annualBudget !== 0 || r.ytdActual !== 0 || req.query.all === "1");
-  const total = (type: string, key: "annualBudget" | "ytdBudget" | "ytdActual") => round2(rows.filter(r => r.accountType === type).reduce((s, r) => s + r[key], 0));
-  res.json({
-    year, throughMonth, rows,
-    totals: {
-      income: { annualBudget: total("Income", "annualBudget"), ytdBudget: total("Income", "ytdBudget"), ytdActual: total("Income", "ytdActual") },
-      expense: { annualBudget: total("Expense", "annualBudget"), ytdBudget: total("Expense", "ytdBudget"), ytdActual: total("Expense", "ytdActual") },
-    },
-  });
+  const year = parseYear(req.query.year);
+  if (!year) { res.status(400).json({ error: "年度格式不正確" }); return; }
+  const resolved = await resolveBudgetScope(req.query, res);
+  if (!resolved) return;
+  const data = await loadBudgetComparison(year, resolved.scope, req.query.all === "1");
+  res.json({ ...data, scope: { ...resolved.scope, name: resolved.scopeName } });
 });
 
-/** 設定一個科目一整年的預算：給 12 個月的金額，或只給年度金額由系統平均分到各月 */
+/** 設定一個科目一整年的預算：給 12 個月的金額，或只給年度金額由系統平均分到各月。可指定部門或專案 */
 router.put("/budgets", async (req, res): Promise<void> => {
-  const year = Number(req.body?.year);
+  const year = parseYear(req.body?.year);
   const accountId = parseId(req.body?.accountId);
-  if (!Number.isInteger(year) || year < 2000 || year > 2100 || !accountId) { res.status(400).json({ error: "年度或科目不正確" }); return; }
+  if (!year || !accountId) { res.status(400).json({ error: "年度或科目不正確" }); return; }
   let months: number[];
   if (Array.isArray(req.body?.months)) {
     months = req.body.months.map((n: unknown) => round2(Number(n)));
@@ -264,21 +248,74 @@ router.put("/budgets", async (req, res): Promise<void> => {
     if (!Number.isFinite(annual) || annual < 0) { res.status(400).json({ error: "年度預算必須是 0 以上的數字" }); return; }
     months = spreadAnnual(annual);
   }
+  const resolved = await resolveBudgetScope(req.body, res);
+  if (!resolved) return;
+  const { scope } = resolved;
   const [account] = await db.select({ id: accountsTable.id, isGroup: accountsTable.isGroup, accountType: accountsTable.accountType }).from(accountsTable).where(eq(accountsTable.id, accountId));
   if (!account || account.isGroup || !["Income", "Expense"].includes(account.accountType)) { res.status(400).json({ error: "只能替收入或費用的明細科目設定預算" }); return; }
   await db.transaction(async (tx) => {
-    await tx.delete(budgetsTable).where(and(eq(budgetsTable.fiscalYear, year), eq(budgetsTable.accountId, accountId)));
-    const values = months.map((amount, index) => ({ fiscalYear: year, accountId, month: index + 1, amount: String(amount), updatedBy: req.session?.user?.username || "api" })).filter(v => Number(v.amount) > 0);
+    // 只換掉這個範圍（全公司／這個部門／這個專案）的這個科目，其他範圍的預算不動
+    await tx.delete(budgetsTable).where(and(eq(budgetsTable.fiscalYear, year), eq(budgetsTable.accountId, accountId), budgetScopeWhere(scope)));
+    const values = months.map((amount, index) => ({ fiscalYear: year, accountId, ...budgetScopeColumns(scope), month: index + 1, amount: String(amount), updatedBy: req.session?.user?.username || "api" })).filter(v => Number(v.amount) > 0);
     if (values.length > 0) await tx.insert(budgetsTable).values(values);
   });
-  res.json({ year, accountId, months });
+  res.json({ year, accountId, ...budgetScopeColumns(scope), months });
+});
+
+/**
+ * 整批帶入去年：把去年每個科目 12 個月的「實際」或「預算」當成今年的預算，一次寫好全部科目。
+ * 已經有預算的科目預設跳過，overwrite 才會蓋掉。GET 只試算（畫面先給使用者看會寫幾個科目、合計多少），POST 才寫入。
+ */
+async function planCopyLastYear(input: Record<string, unknown> | undefined, res: Parameters<typeof resolveBudgetScope>[1]) {
+  const year = parseYear(input?.year);
+  if (!year || year - 1 < 2000) { res.status(400).json({ error: "年度格式不正確" }); return null; }
+  const source = input?.source === "budget" ? "budget" : input?.source === "actual" || input?.source === undefined ? "actual" : null;
+  if (!source) { res.status(400).json({ error: "請選擇要帶入去年的實際金額還是去年的預算" }); return null; }
+  const adjustPercent = input?.adjustPercent === undefined || input?.adjustPercent === "" ? 0 : Number(input.adjustPercent);
+  if (!Number.isFinite(adjustPercent) || adjustPercent < -100 || adjustPercent > 1000) { res.status(400).json({ error: "調整幅度請填 -100 到 1000 之間的數字" }); return null; }
+  const resolved = await resolveBudgetScope(input, res);
+  if (!resolved) return null;
+  const { scope } = resolved;
+  const overwrite = input?.overwrite === true || input?.overwrite === "1";
+  const [lastYear, existing] = await Promise.all([
+    loadBudgetComparison(year - 1, scope),
+    db.selectDistinct({ accountId: budgetsTable.accountId }).from(budgetsTable).where(and(eq(budgetsTable.fiscalYear, year), budgetScopeWhere(scope))),
+  ]);
+  const plan = planBudgetCopy(
+    lastYear.rows.map(row => ({ accountId: row.id, months: source === "actual" ? row.actual : row.budget })),
+    new Set(existing.map(e => e.accountId)),
+    { adjustPercent, overwrite },
+  );
+  return { year, scope, plan, summary: { year, sourceYear: year - 1, source, adjustPercent, accounts: plan.write.length, skipped: plan.skipped, total: plan.total } };
+}
+
+router.get("/budgets/copy-last-year", async (req, res): Promise<void> => {
+  const planned = await planCopyLastYear(req.query as Record<string, unknown>, res);
+  if (planned) res.json({ ...planned.summary, written: false });
+});
+
+router.post("/budgets/copy-last-year", async (req, res): Promise<void> => {
+  const planned = await planCopyLastYear(req.body, res);
+  if (!planned) return;
+  const { year, scope, plan, summary } = planned;
+  if (plan.write.length === 0) { res.json({ ...summary, written: false }); return; }
+  const updatedBy = req.session?.user?.username || "api";
+  await db.transaction(async (tx) => {
+    await tx.delete(budgetsTable).where(and(eq(budgetsTable.fiscalYear, year), inArray(budgetsTable.accountId, plan.write.map(w => w.accountId)), budgetScopeWhere(scope)));
+    const values = plan.write.flatMap(w => w.months.map((amount, index) => ({ fiscalYear: year, accountId: w.accountId, ...budgetScopeColumns(scope), month: index + 1, amount: String(amount), updatedBy })).filter(v => Number(v.amount) > 0));
+    for (let i = 0; i < values.length; i += 500) await tx.insert(budgetsTable).values(values.slice(i, i + 500));
+  });
+  res.json({ ...summary, written: true });
+});
+
+/** 範圍下拉選單：部門、專案，以及這個年度哪些部門／專案已經設了預算 */
+router.get("/budgets/scopes", async (req, res): Promise<void> => {
+  res.json(await loadBudgetScopes(parseYear(req.query.year)));
 });
 
 /** 可以設定預算的科目清單 */
 router.get("/budgets/accounts", async (_req, res): Promise<void> => {
-  const accounts = await db.select({ id: accountsTable.id, accountNumber: accountsTable.accountNumber, accountName: accountsTable.accountName, accountType: accountsTable.accountType })
-    .from(accountsTable).where(and(eq(accountsTable.isGroup, false), inArray(accountsTable.accountType, ["Income", "Expense"]))).orderBy(accountsTable.accountNumber);
-  res.json(accounts);
+  res.json(await loadBudgetAccounts());
 });
 
 export default router;

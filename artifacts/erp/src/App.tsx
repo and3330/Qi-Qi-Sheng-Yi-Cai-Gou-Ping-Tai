@@ -1,6 +1,7 @@
 import { Switch, Route, Redirect, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
+import { WriteProgress } from "@/components/shared/write-progress";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { installAutoRefresh } from "@/lib/auto-refresh";
 import { ChangeReasonHost, installChangeApprovalFetch } from "@/components/accounting/change-reason-host";
@@ -10,7 +11,8 @@ import { lazy, Suspense, useEffect } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AuthProvider, useAuth } from "@/contexts/auth-context";
 import { RoleGate } from "@/components/auth/role-gate";
-import { HR_ROLES, PAYROLL_ROLES, FINANCE_ROLES, SYSTEM_ADMIN_ROLES, ROLE_EMPLOYEE, EMPLOYEE_ALLOWED_PATHS } from "@/lib/roles";
+import { rememberPostLoginPath } from "@/lib/post-login";
+import { LEGACY_VIEW_ROLES, HR_ROLES, PAYROLL_ROLES, FINANCE_ROLES, SYSTEM_ADMIN_ROLES, ROLE_EMPLOYEE, EMPLOYEE_ALLOWED_PATHS } from "@/lib/roles";
 import { Loader2, Ban } from "lucide-react";
 import { useMenuAllowed } from "@/hooks/use-menu-allowed";
 
@@ -53,6 +55,7 @@ const Leaves = lazy(() => import("@/pages/hr/leaves"));
 const Customers = lazy(() => import("@/pages/sales/customers"));
 const SalesOrders = lazy(() => import("@/pages/sales/orders"));
 const SalesOrderDetail = lazy(() => import("@/pages/sales/order-detail"));
+const SalesSubstitutes = lazy(() => import("@/pages/sales/substitutes"));
 const SalesInvoices = lazy(() => import("@/pages/sales/invoices"));
 const Quotations = lazy(() => import("@/pages/sales/quotations"));
 const QuickEntry = lazy(() => import("@/pages/sales/quick-entry"));
@@ -76,6 +79,7 @@ const JournalEntries = lazy(() => import("@/pages/accounting/journal"));
 const AllInvoices = lazy(() => import("@/pages/accounting/invoices"));
 const VatReport = lazy(() => import("@/pages/accounting/vat-report"));
 const ClockIn = lazy(() => import("@/pages/hr/clock-in"));
+const NfcPunch = lazy(() => import("@/pages/hr/nfc-punch"));
 
 const MySpace = lazy(() => import("@/pages/hr/my-space"));
 const MyRequests = lazy(() => import("@/pages/hr/my-requests"));
@@ -132,6 +136,7 @@ const ArAging = lazy(() => import("@/pages/reports/ar-aging"));
 const ApAging = lazy(() => import("@/pages/reports/ap-aging"));
 const BudgetVsActual = lazy(() => import("@/pages/reports/budget-vs-actual"));
 const SalesAnalysis = lazy(() => import("@/pages/reports/sales-analysis"));
+const GrowthReport = lazy(() => import("@/pages/reports/growth"));
 const GrossMargin = lazy(() => import("@/pages/reports/gross-margin"));
 const MonthlyDigest = lazy(() => import("@/pages/reports/monthly-digest"));
 const PurchaseAnalysis = lazy(() => import("@/pages/reports/purchase-analysis"));
@@ -197,6 +202,8 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loading && !user && location !== "/login") {
+      // 碰 NFC 貼紙進來但還沒登入：登入後回到打卡頁
+      rememberPostLoginPath(location);
       navigate("/login");
     }
   }, [loading, user, location, navigate]);
@@ -285,6 +292,7 @@ function Router() {
           <Route path="/hr/attendance"><RoleGate roles={HR_ROLES}><Attendance /></RoleGate></Route>
           <Route path="/hr/leaves" component={Leaves} />
           <Route path="/hr/clock-in" component={ClockIn} />
+          <Route path="/nfc/:token" component={NfcPunch} />
           <Route path="/hr/me" component={MySpace} />
           <Route path="/hr/my-requests" component={MyRequests} />
           <Route path="/hr/salary-calc"><RoleGate roles={PAYROLL_ROLES}><SalaryCalc /></RoleGate></Route>
@@ -307,6 +315,7 @@ function Router() {
           <Route path="/sales/customers" component={Customers} />
           <Route path="/sales/orders/:id" component={SalesOrderDetail} />
           <Route path="/sales/orders" component={SalesOrders} />
+          <Route path="/sales/substitutes" component={SalesSubstitutes} />
           <Route path="/sales/quotations" component={Quotations} />
           <Route path="/sales/quick-entry" component={QuickEntry} />
           <Route path="/sales/order-templates" component={OrderTemplates} />
@@ -351,7 +360,7 @@ function Router() {
           <Route path="/admin/menu-permissions"><RoleGate roles={SYSTEM_ADMIN_ROLES}><AdminMenuPermissions /></RoleGate></Route>
           <Route path="/admin/api-keys"><RoleGate roles={SYSTEM_ADMIN_ROLES}><AdminApiKeys /></RoleGate></Route>
           <Route path="/admin/integrations"><RoleGate roles={FINANCE_ROLES}><AdminIntegrations /></RoleGate></Route>
-          <Route path="/system/legacy-documents"><RoleGate roles={FINANCE_ROLES}><LegacyDocuments /></RoleGate></Route>
+          <Route path="/system/legacy-documents"><RoleGate roles={LEGACY_VIEW_ROLES}><LegacyDocuments /></RoleGate></Route>
           <Route path="/admin/api-docs"><RoleGate roles={SYSTEM_ADMIN_ROLES}><AdminApiDocs /></RoleGate></Route>
           <Route path="/admin/backup"><RoleGate roles={["super_admin"]}><AdminBackup /></RoleGate></Route>
           <Route path="/ai/chat"><AiHub><AiChat /></AiHub></Route>
@@ -402,6 +411,7 @@ function Router() {
           <Route path="/reports/ap-aging"><RoleGate roles={FINANCE_ROLES}><ApAging /></RoleGate></Route>
           <Route path="/reports/budget-vs-actual"><RoleGate roles={FINANCE_ROLES}><BudgetVsActual /></RoleGate></Route>
           <Route path="/reports/sales-analysis" component={SalesAnalysis} />
+          <Route path="/reports/growth"><RoleGate roles={FINANCE_ROLES}><GrowthReport /></RoleGate></Route>
            <Route path="/reports/gross-margin" component={GrossMargin} />
           <Route path="/reports/monthly-digest"><RoleGate roles={FINANCE_ROLES}><MonthlyDigest /></RoleGate></Route>
           <Route path="/reports/purchase-analysis" component={PurchaseAnalysis} />
@@ -431,6 +441,7 @@ function App() {
           </WouterRouter>
         </ErrorBoundary>
         <Toaster />
+        <WriteProgress />
         <ChangeReasonHost />
       </TooltipProvider>
     </QueryClientProvider>

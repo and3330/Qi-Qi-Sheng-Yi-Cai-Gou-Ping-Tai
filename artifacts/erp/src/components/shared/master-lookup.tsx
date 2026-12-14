@@ -20,6 +20,7 @@ const SOURCES = {
   "delivery-notes": { endpoint: "delivery-notes", name: (r: Row) => r.noteNumber, hint: (r: Row) => [r.customerName, r.deliveryDate].filter(Boolean).join(" · ") },
   "work-orders": { endpoint: "work-orders", name: (r: Row) => r.workOrderNumber, hint: (r: Row) => r.itemName },
   accounts: { endpoint: "accounts", name: (r: Row) => r.accountName, hint: (r: Row) => r.accountNumber },
+  teachers: { endpoint: "teachers", name: (r: Row) => r.name, hint: (r: Row) => r.teacherId },
 } as const;
 
 export type MasterSource = keyof typeof SOURCES;

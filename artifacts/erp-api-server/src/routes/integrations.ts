@@ -263,7 +263,7 @@ router.post("/integrations/events/:id/ignore", manage, async (req, res): Promise
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 200) : "";
   const [current] = await db.select().from(integrationEventsTable).where(eq(integrationEventsTable.id, id));
   if (!current) { res.status(404).json({ error: "找不到這筆單據" }); return; }
-  if (current.status === "processed") { res.status(400).json({ error: "已經入帳的單據不能略過；要取消請到銷貨單或日記帳處理" }); return; }
+  if (current.status === "processed") { res.status(400).json({ error: "已經入帳的單據不能略過；要取消請到銷貨單或會計交易處理處理" }); return; }
   if (restore && current.status !== "ignored") { res.status(400).json({ error: "這筆沒有被略過" }); return; }
   const [row] = await db.update(integrationEventsTable).set(restore
     ? { status: "pending", error: null }
@@ -324,6 +324,9 @@ router.get("/integrations/format", (_req, res): void => {
       "人員報酬只送稅前的應付金額，代扣稅款與二代健保由 ERP 計算",
       "退款的 orderExternalId 填當初送訂單時的 externalId；退回儲值餘額的 method 填 stored_value",
       "資產異動用資產編號或序號對 ERP 的資產，資產要先在 ERP 建檔",
+      "人員建檔的 role 填 teacher 進老師管理、填 supplier 進供應商、填 employee 進員工管理；已經有的人不會重複新增，只補 ERP 還空著的欄位",
+      "人員報酬的 payee.kind 填 supplier 時，領款人是供應商（沒有就自動建一筆），年度所得彙總用供應商的統一編號／身分證字號",
+      "人員報酬的 payee.externalId 填跟人員建檔 number 一樣的編號，ERP 就會認到同一位老師",
     ],
     examples: {
       order: {
@@ -360,6 +363,10 @@ router.get("/integrations/format", (_req, res): void => {
       asset_movement: {
         source: "icta-pro", kind: "asset_movement", externalId: "RENT-501", occurredAt: "2026-11-13",
         data: { assetNumber: "AST-00012345", action: "checkout", holder: "林老師", location: "板橋國小", note: "魔術道具箱，11/20 歸還" },
+      },
+      person: {
+        source: "sy-live", kind: "person", externalId: "streamer-12", occurredAt: "2026-12-09",
+        data: { role: "supplier", number: "S0012", name: "王小美", phone: "0900000000", email: "streamer@example.com", referrer: "陳大明", bankName: "國泰世華", bankBranch: "板橋分行", bankCode: "0130017", bankAccountName: "王小美", bankAccountNumber: "000000000000" },
       },
     },
   });

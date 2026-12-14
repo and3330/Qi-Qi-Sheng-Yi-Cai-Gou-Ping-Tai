@@ -13,11 +13,11 @@ import { useToast } from "@/hooks/use-toast";
 import { Pencil, Plus, Trash2, Users } from "lucide-react";
 import { call, money, post, selectClass } from "@/lib/call";
 
-interface Component { id: number; name: string; kind: "earning" | "deduction"; defaultAmount: number; insurable: boolean; isActive: boolean; sortOrder: number; note: string | null; employeeCount: number }
+interface Component { id: number; name: string; kind: "earning" | "deduction"; defaultAmount: number; insurable: boolean; isRegular?: boolean; isActive: boolean; sortOrder: number; note: string | null; employeeCount: number }
 interface StructureItem { componentId: number; name: string; kind: string; amount: number; isActive: boolean }
 interface EmployeeStructure { id: number; employeeCode: string; name: string; baseSalary: number; items: StructureItem[]; earnings: number; deductions: number }
 
-const emptyForm = { id: 0, name: "", kind: "earning", defaultAmount: "", insurable: true, isActive: true, note: "" };
+const emptyForm = { id: 0, name: "", kind: "earning", defaultAmount: "", insurable: true, isRegular: true, isActive: true, note: "" };
 
 export default function SalaryComponentsPage() {
   const { toast } = useToast();
@@ -46,7 +46,7 @@ export default function SalaryComponentsPage() {
 
   const saveComponent = async () => {
     if (!form) return;
-    const body = { name: form.name, kind: form.kind, defaultAmount: Number(form.defaultAmount) || 0, insurable: form.insurable, isActive: form.isActive, note: form.note };
+    const body = { name: form.name, kind: form.kind, defaultAmount: Number(form.defaultAmount) || 0, insurable: form.insurable, isRegular: form.isRegular, isActive: form.isActive, note: form.note };
     if (await run(() => form.id ? post(`salary-components/${form.id}`, body, "PUT") : post("salary-components", body), form.id ? "已更新" : "已新增薪資項目")) setForm(null);
   };
   const removeComponent = (c: Component) => {
@@ -91,6 +91,7 @@ export default function SalaryComponentsPage() {
                 { header: "類型", accessor: (c: Component) => <Badge variant={c.kind === "earning" ? "default" : "secondary"}>{c.kind === "earning" ? "加項" : "減項"}</Badge> },
                 { header: "預設金額", accessor: (c: Component) => money(c.defaultAmount) },
                 { header: "列入投保薪資", accessor: (c: Component) => c.kind === "deduction" ? "—" : c.insurable ? "是" : "否", className: "hidden md:table-cell" },
+                { header: "經常性給與", accessor: (c: Component) => c.kind === "deduction" ? "—" : c.isRegular !== false ? "是" : "否", className: "hidden md:table-cell" },
                 { header: "使用人數", accessor: (c: Component) => `${c.employeeCount} 人` },
                 { header: "狀態", accessor: (c: Component) => c.isActive ? "使用中" : <span className="text-muted-foreground">已停用</span> },
                 {
@@ -98,7 +99,7 @@ export default function SalaryComponentsPage() {
                   accessor: (c: Component) => (
                     <div className="flex gap-1">
                       <Button size="sm" variant="outline" className="h-8" onClick={() => { setAssigning(c); setAssignAmount(String(c.defaultAmount)); }} disabled={!c.isActive}><Users className="h-3.5 w-3.5 mr-1" />套用全員</Button>
-                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`編輯 ${c.name}`} onClick={() => setForm({ id: c.id, name: c.name, kind: c.kind, defaultAmount: String(c.defaultAmount), insurable: c.insurable, isActive: c.isActive, note: c.note || "" })}><Pencil className="h-4 w-4" /></Button>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`編輯 ${c.name}`} onClick={() => setForm({ id: c.id, name: c.name, kind: c.kind, defaultAmount: String(c.defaultAmount), insurable: c.insurable, isRegular: c.isRegular !== false, isActive: c.isActive, note: c.note || "" })}><Pencil className="h-4 w-4" /></Button>
                       <Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" aria-label={`刪除 ${c.name}`} onClick={() => removeComponent(c)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   ),
@@ -147,6 +148,12 @@ export default function SalaryComponentsPage() {
                 <label className="flex items-start gap-3 text-sm">
                   <Switch checked={form.insurable} onCheckedChange={v => setForm({ ...form, insurable: v })} />
                   <span>列入投保薪資<span className="block text-xs text-muted-foreground">伙食津貼這類不算進勞健保投保薪資的項目請關掉。哪些項目要列入，請依會計師或勞保局的認定。</span></span>
+                </label>
+              )}
+              {form.kind === "earning" && (
+                <label className="flex items-start gap-3 text-sm">
+                  <Switch checked={form.isRegular} onCheckedChange={v => setForm({ ...form, isRegular: v })} />
+                  <span>經常性給與<span className="block text-xs text-muted-foreground">每個月固定發的津貼請開著：算加班費的時薪、特休沒休完折發的工資、最低工資檢查都會把它算進去。偶爾才發、跟出勤無關的獎勵性質項目才關掉。</span></span>
                 </label>
               )}
               <label className="flex items-center gap-3 text-sm"><Switch checked={form.isActive} onCheckedChange={v => setForm({ ...form, isActive: v })} />使用中（停用後不會再帶入薪資單）</label>

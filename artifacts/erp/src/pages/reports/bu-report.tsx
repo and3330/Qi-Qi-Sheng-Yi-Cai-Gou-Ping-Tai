@@ -15,6 +15,7 @@ const BASE = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL :
 interface ProjectRow {
   projectId: number;
   name: string;
+  received: number;
   revenue: number;
   expense: number;
   net: number;
@@ -23,6 +24,7 @@ interface ProjectRow {
 interface BuRow {
   departmentId: number | null;
   name: string;
+  received: number;
   revenue: number;
   expense: number;
   netProfit: number;
@@ -122,7 +124,7 @@ export default function BuReportPage() {
   return (
     <div className="space-y-6" data-report>
       <ReportHeader />
-      <PageHeader title="BU 報表" description="依部門（BU）檢視專案損益與內部轉撥" />
+      <PageHeader title="BU 報表" description="業績看實際收到的錢（收款單）；損益看銷貨入帳的營收減費用" />
       <Card>
         <CardContent className="py-4 space-y-3">
           <div className="flex flex-wrap gap-2">
@@ -139,6 +141,7 @@ export default function BuReportPage() {
         </CardContent>
       </Card>
 
+      <p className="text-xs text-muted-foreground">實收業績：期間內已確認收款單收到的金額，照收款日期，歸到收款單上的部門與專案。營收、費用、損益：照銷貨單與費用入帳的分錄。兩邊的時間點不同，數字不會一樣。</p>
       <Card>
         <CardContent className="p-0 sm:p-0">
           {/* Mobile View */}
@@ -161,6 +164,7 @@ export default function BuReportPage() {
                   />
                   {row.departmentId == null && <div className="text-xs text-amber-700 mb-2">請為專案指定所屬部門，以利正確歸屬 BU。</div>}
                   <MobileCardGrid>
+                    <MobileCardItem label="實收業績" value={money(row.received)} />
                     <MobileCardItem label="營收" value={drillCell(row.revenue, "Income", row.name, { departmentId: row.departmentId })} />
                     <MobileCardItem label="費用" value={drillCell(row.expense, "Expense", row.name, { departmentId: row.departmentId })} />
                     <MobileCardItem label="內部轉出" value={money(row.internalTransferOut)} />
@@ -180,6 +184,7 @@ export default function BuReportPage() {
                                 <span className={tone(project.net)}>{money(project.net)}</span>
                               </div>
                               <div className="flex justify-between text-xs text-gray-500">
+                                <span>實收: {money(project.received)}</span>
                                 <span>營收: {drillCell(project.revenue, "Income", project.name, { projectId: project.projectId })}</span>
                                 <span>費用: {drillCell(project.expense, "Expense", project.name, { projectId: project.projectId })}</span>
                               </div>
@@ -200,6 +205,7 @@ export default function BuReportPage() {
             <table className="w-full min-w-[980px] text-sm">
               <thead><tr className="border-b bg-muted/50">
                 <th className="px-4 py-3 text-left">部門（BU）</th>
+                <th className="px-4 py-3 text-right">實收業績</th>
                 <th className="px-4 py-3 text-right">營收</th>
                 <th className="px-4 py-3 text-right">費用</th>
                 <th className="px-4 py-3 text-right">損益</th>
@@ -221,6 +227,7 @@ export default function BuReportPage() {
                           </button>
                           {row.departmentId == null && <p className="ml-6 mt-1 text-xs text-amber-700">請為專案指定所屬部門，以利正確歸屬 BU。</p>}
                         </td>
+                        <td className="px-4 py-3 text-right font-medium">{money(row.received)}</td>
                         <td className="px-4 py-3 text-right">{drillCell(row.revenue, "Income", row.name, { departmentId: row.departmentId })}</td>
                         <td className="px-4 py-3 text-right">{drillCell(row.expense, "Expense", row.name, { departmentId: row.departmentId })}</td>
                         <td className={`px-4 py-3 text-right font-medium ${tone(row.netProfit)}`}>{money(row.netProfit)}</td>
@@ -229,11 +236,11 @@ export default function BuReportPage() {
                         <td className={`px-4 py-3 text-right font-bold ${tone(row.adjustedNet)}`}>{money(row.adjustedNet)}</td>
                       </tr>
                       {isExpanded && (
-                        <tr className="border-b bg-muted/20"><td colSpan={7} className="px-10 py-3">
+                        <tr className="border-b bg-muted/20"><td colSpan={8} className="px-10 py-3">
                           {row.projects.length === 0 ? <p className="text-muted-foreground">此 BU 尚無專案</p> : (
                             <table className="w-full">
-                              <thead><tr className="text-muted-foreground"><th className="py-2 text-left">專案</th><th className="py-2 text-right">營收</th><th className="py-2 text-right">費用</th><th className="py-2 text-right">損益</th></tr></thead>
-                              <tbody>{row.projects.map(project => <tr key={project.projectId} className="border-t"><td className="py-2">{project.name}</td><td className="py-2 text-right">{drillCell(project.revenue, "Income", project.name, { projectId: project.projectId })}</td><td className="py-2 text-right">{drillCell(project.expense, "Expense", project.name, { projectId: project.projectId })}</td><td className={`py-2 text-right ${tone(project.net)}`}>{money(project.net)}</td></tr>)}</tbody>
+                              <thead><tr className="text-muted-foreground"><th className="py-2 text-left">專案</th><th className="py-2 text-right">實收業績</th><th className="py-2 text-right">營收</th><th className="py-2 text-right">費用</th><th className="py-2 text-right">損益</th></tr></thead>
+                              <tbody>{row.projects.map(project => <tr key={project.projectId} className="border-t"><td className="py-2">{project.name}</td><td className="py-2 text-right">{money(project.received)}</td><td className="py-2 text-right">{drillCell(project.revenue, "Income", project.name, { projectId: project.projectId })}</td><td className="py-2 text-right">{drillCell(project.expense, "Expense", project.name, { projectId: project.projectId })}</td><td className={`py-2 text-right ${tone(project.net)}`}>{money(project.net)}</td></tr>)}</tbody>
                             </table>
                           )}
                         </td></tr>
@@ -241,7 +248,7 @@ export default function BuReportPage() {
                     </FragmentRow>
                   );
                 })}
-                {!loading && rows.length === 0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">此期間無資料</td></tr>}
+                {!loading && rows.length === 0 && <tr><td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">此期間無資料</td></tr>}
               </tbody>
             </table>
           </div>

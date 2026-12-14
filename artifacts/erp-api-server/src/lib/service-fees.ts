@@ -5,9 +5,11 @@
  * 而且非居住者、同一給付日多筆合併等情況算法不同，所以每一筆的代扣金額都可以手動改；
  * 正式申報前請以會計師或國稅局、健保署當年度的公告為準。
  */
+import { legalFigures } from "./payroll-rules";
+
 export const WITHHOLDING_DEFAULTS = {
-  /** 非固定薪資（兼職、授課鐘點費）單次給付達到這個金額才扣繳 5% */
-  salaryThreshold: 88501,
+  /** 非固定薪資（兼職、授課鐘點費）單次給付達到這個金額才扣繳 5%。這是找不到年度資料時的備用值，實際用 withholdingFigures(年度) */
+  salaryThreshold: 90501,
   salaryRate: 0.05,
   /** 執行業務所得、稿費與講演鐘點費：扣繳 10%，稅額不超過 2,000 元免扣（即單次超過 20,000 才扣） */
   professionalRate: 0.10,
@@ -20,6 +22,20 @@ export const WITHHOLDING_DEFAULTS = {
   nhiProfessionalThreshold: 20000,
 } as const;
 
+/**
+ * 某一年適用的扣繳門檻。薪資扣繳起扣點和基本工資每年調整，
+ * 和薪資單用同一份年度資料（payroll-rules），兩邊才不會一個用舊數字、一個用新數字。
+ */
+export function withholdingFigures(year: number = new Date().getFullYear()) {
+  const legal = legalFigures(year);
+  return {
+    ...WITHHOLDING_DEFAULTS,
+    salaryThreshold: legal.rates.withholdingThreshold,
+    nhiRate: legal.rates.supplementaryRate,
+    nhiSalaryThreshold: legal.minimumWage.monthly,
+  };
+}
+
 export const INCOME_TYPES: Record<string, { label: string; note: string }> = {
   "50": { label: "薪資（授課鐘點費、兼職）", note: "授課鐘點費、兼職人員的報酬屬於薪資所得" },
   "9A": { label: "執行業務所得", note: "律師、會計師、設計師等專業人士以自己名義執行業務的報酬" },
@@ -31,9 +47,11 @@ const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 export interface WithholdingSuggestion { withholdingTax: number; nhiSupplement: number; netAmount: number; notes: string[] }
 
 /** 依所得類別與金額試算代扣稅款與補充保費 */
-export function suggestWithholding(input: { incomeType: string; amount: number; payeeType: "teacher" | "employee" }): WithholdingSuggestion {
+export function suggestWithholding(input: { incomeType: string; amount: number; payeeType: "teacher" | "employee" | "supplier"; date?: string | null }): WithholdingSuggestion {
   const amount = round2(input.amount);
-  const d = WITHHOLDING_DEFAULTS;
+  // 門檻看給付（服務）日期是哪一年；沒給日期用今年
+  const year = /^\d{4}-/.test(input.date || "") ? Number(String(input.date).slice(0, 4)) : new Date().getFullYear();
+  const d = withholdingFigures(year);
   const notes: string[] = [];
   let tax = 0, nhi = 0;
   if (input.incomeType === "50") {
@@ -63,7 +81,7 @@ export function serviceFeeProblem(fee: { amount: number; withholdingTax: number;
 }
 
 export interface FeeRow {
-  payeeType: string; teacherId: number | null; employeeId: number | null; payeeName: string;
+  payeeType: string; teacherId: number | null; employeeId: number | null; supplierId?: number | null; payeeName: string;
   incomeType: string; amount: number; withholdingTax: number; nhiSupplement: number; netAmount: number;
   status: string;
 }
@@ -82,7 +100,7 @@ export interface AnnualPayeeSummary {
 export function summarizeAnnualFees(paid: FeeRow[], unpaid: FeeRow[]): AnnualPayeeSummary[] {
   const map = new Map<string, AnnualPayeeSummary>();
   const entry = (row: FeeRow): AnnualPayeeSummary => {
-    const payeeId = row.payeeType === "teacher" ? row.teacherId : row.employeeId;
+    const payeeId = row.payeeType === "teacher" ? row.teacherId : row.payeeType === "supplier" ? row.supplierId ?? null : row.employeeId;
     const key = `${row.payeeType}:${payeeId ?? row.payeeName}:${row.incomeType}`;
     let item = map.get(key);
     if (!item) {
