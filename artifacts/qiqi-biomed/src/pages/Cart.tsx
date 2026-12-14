@@ -102,7 +102,7 @@ export default function CartPage() {
                 <div>
                   <h3 className="font-bold text-sm text-gray-900 line-clamp-2 leading-tight">{item.product.name}</h3>
                   {item.variant && (
-                    <span className="inline-block bg-primary/10 text-primary text-[10px] px-1.5 py-0.5 rounded mt-1">
+                    <span className="inline-block bg-primary/10 text-primary text-sm px-1.5 py-0.5 rounded mt-1">
                       規格：{item.variant.name}
                     </span>
                   )}
@@ -112,28 +112,28 @@ export default function CartPage() {
                 </button>
               </div>
               
-              <div className="text-xs text-gray-500 mb-auto">{item.product.spec || item.product.code}</div>
+              <div className="text-sm text-gray-600 mb-auto">{item.product.spec || item.product.code}</div>
               
               <div className="flex justify-between items-end mt-2">
                 <div className="font-bold text-primary">{formatPrice(getPrice(item))}</div>
                 
-                <div className="flex items-center border rounded-lg overflow-hidden h-8 bg-gray-50 border-gray-200">
+                <div className="flex items-center border rounded-lg overflow-hidden h-11 bg-gray-50 border-gray-200">
                   <button 
-                    className="w-8 h-full flex items-center justify-center text-gray-500 disabled:opacity-50"
+                    className="w-11 h-full flex items-center justify-center text-gray-700 disabled:opacity-50"
                     onClick={() => handleUpdateQuantity(item.id, item.quantity - 1)}
                     disabled={item.quantity <= 1}
                   >
-                    <Minus size={14} />
+                    <Minus size={18} />
                   </button>
-                  <div className="w-8 h-full flex items-center justify-center font-bold text-xs bg-white border-x border-gray-200">
+                  <div className="w-11 h-full flex items-center justify-center font-bold text-base bg-white border-x border-gray-200">
                     {item.quantity}
                   </div>
                   <button 
-                    className="w-8 h-full flex items-center justify-center text-gray-500 disabled:opacity-50"
+                    className="w-11 h-full flex items-center justify-center text-gray-700 disabled:opacity-50"
                     onClick={() => handleUpdateQuantity(item.id, item.quantity + 1)}
                     disabled={item.quantity >= (item.variant ? item.variant.stock : item.product.stock)}
                   >
-                    <Plus size={14} />
+                    <Plus size={18} />
                   </button>
                 </div>
               </div>

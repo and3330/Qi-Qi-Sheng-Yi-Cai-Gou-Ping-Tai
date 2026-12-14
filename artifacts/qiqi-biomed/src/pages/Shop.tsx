@@ -53,21 +53,21 @@ export default function ShopPage() {
   const title = category || (search ? `搜尋「${search}」` : "全部商品");
 
   const catBtn = (active: boolean) =>
-    `whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${active ? "bg-primary text-white" : "bg-white text-foreground border hover:border-primary hover:text-primary"}`;
+    `whitespace-nowrap rounded-full px-5 min-h-11 text-base font-medium transition-colors ${active ? "bg-primary text-white" : "bg-white text-foreground border hover:border-primary hover:text-primary"}`;
 
   return (
     <div className="animate-in fade-in duration-300">
       <div className="sf-band px-4 pb-6 pt-5 text-white md:px-6">
         <div className="mx-auto max-w-7xl">
-          <nav aria-label="麵包屑" className="text-xs text-white/75"><Link href="/" className="hover:underline">首頁</Link> / <Link href="/shop" className="hover:underline">商城</Link>{category && ` / ${category}`}</nav>
+          <nav aria-label="麵包屑" className="text-sm text-white/90"><Link href="/" className="hover:underline">首頁</Link> / <Link href="/shop" className="hover:underline">商城</Link>{category && ` / ${category}`}</nav>
           <h1 className="mt-2 text-2xl font-bold tracking-wider md:text-3xl">{title}</h1>
           <form onSubmit={onSubmit} role="search" className="relative mt-4 max-w-xl">
             <label htmlFor="shop-search" className="sr-only">搜尋商品</label>
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={18} aria-hidden />
             <input id="shop-search" type="search" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="搜尋商品名稱、編號"
-              className="h-11 w-full rounded-full bg-white pl-10 pr-24 text-sm text-foreground" data-testid="input-shop-search" />
-            {draft && <button type="button" aria-label="清除搜尋" onClick={() => { setDraft(""); update({ q: "" }); }} className="absolute right-[4.5rem] top-1/2 -translate-y-1/2 p-1 text-muted-foreground"><X size={16} /></button>}
-            <button type="submit" className="absolute right-1 top-1 h-9 rounded-full bg-[hsl(var(--sf-deep))] px-4 text-sm font-bold" data-testid="button-shop-search">搜尋</button>
+              className="h-12 w-full rounded-full bg-white pl-10 pr-24 text-base text-foreground" data-testid="input-shop-search" />
+            {draft && <button type="button" aria-label="清除搜尋" onClick={() => { setDraft(""); update({ q: "" }); }} className="absolute right-[4.75rem] top-1/2 -translate-y-1/2 p-2.5 text-muted-foreground"><X size={16} /></button>}
+            <button type="submit" className="absolute right-1 top-1 h-10 rounded-full bg-[hsl(var(--sf-deep))] px-4 text-base font-bold" data-testid="button-shop-search">搜尋</button>
           </form>
         </div>
       </div>
@@ -85,13 +85,13 @@ export default function ShopPage() {
               </li>
             ))}
           </ul>
-          <div className="mt-6 rounded-lg bg-accent p-4 text-xs leading-relaxed text-accent-foreground">
+          <div className="mt-6 rounded-lg bg-accent p-4 text-sm leading-relaxed text-accent-foreground">
             目前顯示價格：<strong>{tierLabel(me)}</strong>
             {!isSignedIn && <><br /><Link href="/sign-in" className="font-bold underline">登入</Link>後依會員身份顯示專屬價格。</>}
           </div>
         </aside>
 
-        <div>
+        <div className="min-w-0">
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar lg:hidden" role="group" aria-label="商品分類">
             {["", ...VALID_CATS].map((c) => (
               <button key={c || "all"} type="button" onClick={() => update({ category: c })} aria-pressed={category === c} className={catBtn(category === c)} data-testid={`button-cat-${c || "all"}`}>
@@ -101,10 +101,10 @@ export default function ShopPage() {
           </div>
 
           <div className="mt-4 flex items-center justify-between lg:mt-0">
-            <p className="text-sm text-muted-foreground" aria-live="polite">共 {products?.length ?? 0} 件商品</p>
+            <p className="text-base text-muted-foreground" aria-live="polite">共 {products?.length ?? 0} 件商品</p>
             <label className="flex items-center gap-2 text-sm">
               <span className="sr-only">排序方式</span>
-              <select value={sort} onChange={(e) => update({ sort: e.target.value as Sort })} className="h-9 rounded-md border bg-white px-2 text-sm" data-testid="select-sort">
+              <select value={sort} onChange={(e) => update({ sort: e.target.value as Sort })} className="h-11 rounded-md border bg-white px-2 text-base" data-testid="select-sort">
                 {SORTS.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}
               </select>
             </label>

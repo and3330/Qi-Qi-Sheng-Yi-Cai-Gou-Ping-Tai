@@ -7,6 +7,7 @@ import {
 import { useGetCart, getGetCartQueryKey } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
 import CompanyFooter from "@/components/CompanyFooter";
+import { setLargeText, useApplyLargeText } from "@/lib/large-text";
 import { SHOP_CATEGORIES, INFO_LINKS, MEMBER_LINKS, categoryHref } from "@/components/storefront/nav";
 
 const FULL_BLEED = ["/", "/shop"];
@@ -38,6 +39,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const search = useSearch();
   const { isLoaded, isSignedIn, me } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const largeText = useApplyLargeText();
   const [catOpen, setCatOpen] = useState(false);
   const [q, setQ] = useState("");
   const catRef = useRef<HTMLDivElement>(null);
@@ -242,7 +244,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </>
               )}
             </div>
-            <p className="mt-auto pt-10 text-xs text-white/70">訂購／客服專線 <a href="tel:0800789188" className="underline">0800-789-188</a></p>
+            <button type="button" onClick={() => setLargeText(!largeText)} aria-pressed={largeText}
+              className="mt-8 flex min-h-12 w-full items-center justify-between rounded-md border border-white/80 px-4 text-base font-bold" data-testid="button-drawer-large-text">
+              <span>大字模式</span><span>{largeText ? "已開啟" : "已關閉"}</span>
+            </button>
+            <p className="mt-auto pt-10 text-sm text-white/90">訂購／客服專線 <a href="tel:0800789188" className="underline">0800-789-188</a></p>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
@@ -260,10 +266,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
             const active = isActive(tab.path);
             return (
               <Link key={tab.path} href={tab.path} aria-current={active ? "page" : undefined} aria-label={tab.name}
-                className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${active ? "text-white" : "text-white/70"}`}
+                className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[13px] ${active ? "text-white" : "text-white/90"}`}
                 data-testid={`tab-${tab.path}`}>
                 <span className="relative">
-                  <Icon size={22} strokeWidth={active ? 2.4 : 1.8} />
+                  <Icon size={24} strokeWidth={active ? 2.4 : 1.8} />
                   {tab.badge !== undefined && tab.badge > 0 && (
                     <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[hsl(var(--sf-gold))] px-1 text-[10px] font-bold text-[hsl(205_60%_14%)]">
                       {tab.badge > 99 ? "99+" : tab.badge}

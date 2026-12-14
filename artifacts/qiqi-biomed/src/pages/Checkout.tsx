@@ -162,25 +162,25 @@ export default function CheckoutPage() {
           <h2 className="font-bold text-gray-900 mb-4 flex items-center"><CreditCard size={18} className="mr-2 text-primary" />付款方式</h2>
           <div className="space-y-3">
             <label className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50 ${paymentMethod === 'bank_transfer' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}>
-              <div className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center mr-3">
+              <div className="w-6 h-6 shrink-0 rounded-full border-2 border-gray-400 flex items-center justify-center mr-3">
                 {paymentMethod === 'bank_transfer' && <div className="w-3 h-3 bg-primary rounded-full" />}
               </div>
               <Building2 size={20} className="text-gray-500 mr-3" />
               <div className="flex-1">
-                <div className="font-bold text-sm">銀行匯款</div>
-                <div className="text-xs text-gray-500 mt-0.5">下單後在訂單頁顯示匯款帳號，匯款後回報後五碼</div>
+                <div className="font-bold text-base">銀行匯款</div>
+                <div className="text-sm text-gray-700 mt-0.5">下單後在訂單頁顯示匯款帳號，匯款後回報後五碼</div>
               </div>
               <input type="radio" name="paymentMethod" className="sr-only" checked={paymentMethod === 'bank_transfer'} onChange={() => setPaymentMethod('bank_transfer')} />
             </label>
             
             <label className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50 ${paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}>
-              <div className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center mr-3">
+              <div className="w-6 h-6 shrink-0 rounded-full border-2 border-gray-400 flex items-center justify-center mr-3">
                 {paymentMethod === 'cod' && <div className="w-3 h-3 bg-primary rounded-full" />}
               </div>
               <Truck size={20} className="text-gray-500 mr-3" />
               <div className="flex-1">
-                <div className="font-bold text-sm">貨到付款</div>
-                <div className="text-xs text-gray-500 mt-0.5">由物流人員代收現金</div>
+                <div className="font-bold text-base">貨到付款</div>
+                <div className="text-sm text-gray-700 mt-0.5">由物流人員代收現金</div>
               </div>
               <input type="radio" name="paymentMethod" className="sr-only" checked={paymentMethod === 'cod'} onChange={() => setPaymentMethod('cod')} />
             </label>
@@ -191,14 +191,14 @@ export default function CheckoutPage() {
               if (insufficient) {
                 return (
                   <label className="flex items-center p-3 rounded-xl border-2 border-gray-100 bg-gray-50 opacity-60 cursor-not-allowed" data-testid="option-payment-wallet">
-                    <div className="w-5 h-5 rounded-full border border-gray-300 mr-3" />
+                    <div className="w-6 h-6 shrink-0 rounded-full border-2 border-gray-400 mr-3" />
                     <Wallet size={20} className="text-gray-400 mr-3" />
                     <div className="flex-1">
                       <div className="font-bold text-sm text-gray-600 flex items-center justify-between">
                         錢包扣款
-                        <span className="bg-gray-200 text-gray-600 text-[10px] px-2 py-0.5 rounded">餘額不足</span>
+                        <span className="bg-gray-200 text-gray-600 text-sm px-2 py-0.5 rounded">餘額不足</span>
                       </div>
-                      <div className="text-xs text-gray-500 mt-0.5">目前餘額 NT${balance.toLocaleString()}</div>
+                      <div className="text-sm text-gray-700 mt-0.5">目前餘額 NT${balance.toLocaleString()}</div>
                     </div>
                   </label>
                 );
@@ -208,17 +208,17 @@ export default function CheckoutPage() {
                   className={`flex items-center p-3 rounded-xl border-2 transition-colors cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary/50 ${paymentMethod === 'wallet' ? 'border-primary bg-primary/5' : 'border-gray-100'}`}
                   data-testid="option-payment-wallet"
                 >
-                  <div className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center mr-3">
+                  <div className="w-6 h-6 shrink-0 rounded-full border-2 border-gray-400 flex items-center justify-center mr-3">
                     {paymentMethod === 'wallet' && <div className="w-3 h-3 bg-primary rounded-full" />}
                   </div>
                   <Wallet size={20} className="text-gray-500 mr-3" />
                   <div className="flex-1">
                     <div className="font-bold text-sm">錢包扣款</div>
-                    <div className="text-xs text-gray-500 mt-0.5">
+                    <div className="text-sm text-gray-700 mt-0.5">
                       目前餘額 NT${balance.toLocaleString()}，結帳時直接扣款
                     </div>
                     {wallet?.walletKind === "institution" && (
-                      <div className="text-[10px] text-primary mt-1 font-medium bg-primary/10 px-2 py-0.5 rounded inline-block">
+                      <div className="text-sm text-primary mt-1 font-medium bg-primary/10 px-2 py-0.5 rounded inline-block">
                         將自機構共用錢包扣款
                       </div>
                     )}
@@ -244,8 +244,8 @@ export default function CheckoutPage() {
               <div key={item.id} className="flex justify-between text-sm">
                 <span className="text-gray-600 truncate mr-4">
                   {item.product.name} 
-                  {item.variant && <span className="text-[10px] bg-gray-100 px-1 py-0.5 rounded ml-1">規格：{item.variant.name}</span>}
-                  <span className="ml-1 text-xs">x {item.quantity}</span>
+                  {item.variant && <span className="text-sm bg-gray-100 px-1 py-0.5 rounded ml-1">規格：{item.variant.name}</span>}
+                  <span className="ml-1 text-sm">x {item.quantity}</span>
                 </span>
                 <span className="font-medium">{formatPrice(getPrice(item) * item.quantity)}</span>
               </div>
@@ -255,7 +255,7 @@ export default function CheckoutPage() {
             <div className="flex justify-between items-center mb-4">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-gray-900">點數折抵</span>
-                <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                <span className="text-sm text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
                   可用 {me?.points || 0} 點
                 </span>
               </div>
@@ -267,7 +267,7 @@ export default function CheckoutPage() {
                   max={Math.min(me?.points || 0, total)}
                   value={pointsToUse || ""}
                   onChange={handlePointsChange}
-                  className="w-20 h-8 text-right px-2 py-1 bg-gray-50 border-gray-200"
+                  className="w-24 h-11 text-right text-base px-2 py-1 bg-gray-50 border-gray-200"
                   placeholder="0"
                 />
               </div>
