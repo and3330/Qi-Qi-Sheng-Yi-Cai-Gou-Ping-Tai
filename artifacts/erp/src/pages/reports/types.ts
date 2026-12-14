@@ -201,6 +201,7 @@ export interface SalarySummaryData {
     laborInsEmployer: number;
     healthInsEmployer: number;
     pensionEmployer: number;
+    otherEmployer?: number;
   };
 }
 
@@ -214,6 +215,7 @@ export interface MonthlyRow {
   healthInsEmp: number;
   healthInsEmpr: number;
   pensionEmpr: number;
+  otherEmpr?: number;
   deductions: number;
 }
 

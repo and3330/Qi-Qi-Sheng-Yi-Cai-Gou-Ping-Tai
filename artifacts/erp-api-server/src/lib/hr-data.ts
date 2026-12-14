@@ -1,11 +1,29 @@
 import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
-import { db, calendarEventsTable, employeesTable, leaveGrantsTable, leavesTable, adminUsersTable, notificationsTable } from "@workspace/erp-db";
+import { db, calendarEventsTable, employeesTable, leaveGrantsTable, leavesTable, adminUsersTable, notificationsTable, salaryComponentsTable, employeeSalaryComponentsTable, compTimeEntriesTable } from "@workspace/erp-db";
 import {
   addDays, currentAnnualLeavePeriod, eachDate, isDateString, nextAnnualLeaveGrant, seniorityText,
   type AnnualLeavePeriod,
 } from "./hr-rules";
+import { allocateCompTime, annualLeavePayoutAmount, compTimeAvailable, compTimePayouts, dailyWageBase, type CompPayoutLine } from "./payroll-rules";
 
 export const ANNUAL_LEAVE = "Annual Leave";
+export const COMP_LEAVE = "Comp Leave";
+
+/** 每位員工「經常性給與」的固定津貼合計（啟用中的加項、標記為經常性的） */
+export async function regularAllowancesByEmployee(employeeIds?: number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  if (employeeIds && employeeIds.length === 0) return out;
+  const rows = await db.select({
+    employeeId: employeeSalaryComponentsTable.employeeId, amount: employeeSalaryComponentsTable.amount,
+  }).from(employeeSalaryComponentsTable)
+    .innerJoin(salaryComponentsTable, eq(salaryComponentsTable.id, employeeSalaryComponentsTable.componentId))
+    .where(and(
+      eq(salaryComponentsTable.isActive, true), eq(salaryComponentsTable.kind, "earning"), eq(salaryComponentsTable.isRegular, true),
+      ...(employeeIds ? [inArray(employeeSalaryComponentsTable.employeeId, employeeIds)] : []),
+    ));
+  for (const r of rows) out.set(r.employeeId, (out.get(r.employeeId) || 0) + Math.max(0, Number(r.amount) || 0));
+  return out;
+}
 
 /** 行事曆裡類型是「假日」的日子（國定假日、公司休假），這些日子不算應出勤、請假也不扣天數 */
 export async function loadHolidays(from: string, to: string): Promise<Set<string>> {
@@ -116,7 +134,8 @@ export interface AnnualBalance {
 }
 
 function sumDays(rows: { totalDays: string | number }[]): number {
-  return Math.round(rows.reduce((sum, r) => sum + Number(r.totalDays || 0), 0) * 10) / 10;
+  // 以小時請特休是 0.125 天的倍數，所以保留到小數 3 位
+  return Math.round(rows.reduce((sum, r) => sum + Number(r.totalDays || 0), 0) * 1000) / 1000;
 }
 
 function daysBetween(from: string, to: string): number {
@@ -138,7 +157,7 @@ export function computeAnnualBalance(emp: Pick<EmployeeRow, "dateOfJoining" | "r
   const pending = sumDays(mine.filter(l => l.status === "Pending"));
   return {
     period, entitled, used, pending,
-    remaining: Math.round((entitled - used - pending) * 10) / 10,
+    remaining: Math.round((entitled - used - pending) * 1000) / 1000,
     daysToExpiry: daysBetween(today, period.periodEnd),
     next, seniority,
   };
@@ -162,42 +181,137 @@ export interface UnsettledGrant {
   entitled: number; used: number; unusedDays: number; dailyWage: number; amount: number;
 }
 
+/**
+ * 期滿或離職還沒結清的特休，以及要折發的工資。
+ * asOf 當天以前（不含）期滿的區間、或 resignedThrough（含）以前已離職的員工才算。
+ * 一日工資 =（本薪＋經常性給與的津貼）÷ 30（勞基法施行細則第 24-1 條）。
+ */
+export function unsettledAnnualGrants(input: {
+  employees: EmployeeRow[]; grants: GrantRow[]; leaves: Pick<LeaveRow, "employeeId" | "leaveType" | "fromDate" | "status" | "totalDays">[];
+  regularAllowances: ReadonlyMap<number, number>; asOf: string; resignedThrough: string;
+}): UnsettledGrant[] {
+  const { employees, grants, leaves, asOf } = input;
+  const name = (e: EmployeeRow) => `${e.firstName}${e.lastName}`.trim() || e.employeeId;
+  const unsettled: UnsettledGrant[] = [];
+  for (const grant of grants) {
+    if (grant.leaveType !== ANNUAL_LEAVE || grant.source !== "auto" || grant.settledAt) continue;
+    const emp = employees.find(e => e.id === grant.employeeId);
+    if (!emp) continue;
+    const resigned = Boolean(emp.resignationDate && isDateString(emp.resignationDate) && emp.resignationDate <= input.resignedThrough) || emp.status === "Inactive";
+    const expired = grant.periodEnd < asOf;
+    if (!resigned && !expired) continue;
+    const inPeriod = (d: string) => d >= grant.periodStart && d <= grant.periodEnd;
+    const entitled = grants.filter(g => g.employeeId === emp.id && g.leaveType === ANNUAL_LEAVE && inPeriod(g.periodStart)).reduce((sum, g) => sum + Number(g.days), 0);
+    const used = sumDays(leaves.filter(l => l.employeeId === emp.id && l.leaveType === ANNUAL_LEAVE && l.status === "Approved" && inPeriod(l.fromDate)));
+    const unusedDays = Math.round((entitled - used) * 1000) / 1000;
+    if (unusedDays <= 0) continue;
+    const base = Number(emp.salary) || 0;
+    const regular = input.regularAllowances.get(emp.id) || 0;
+    unsettled.push({
+      grantId: grant.id, employeeId: emp.id, employeeCode: emp.employeeId, employeeName: name(emp),
+      periodStart: grant.periodStart, periodEnd: grant.periodEnd, reason: expired ? "expired" : "resigned",
+      entitled: Math.round(entitled * 1000) / 1000, used, unusedDays,
+      dailyWage: Math.round(dailyWageBase(base, regular)), amount: annualLeavePayoutAmount(unusedDays, base, regular),
+    });
+  }
+  unsettled.sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+  return unsettled;
+}
+
 /** 全公司特休總覽：每個人的餘額，加上期滿或離職還沒結清的特休 */
 export async function annualOverview(today: string) {
   await ensureAnnualGrants(today);
-  const [employees, grants, leaves] = await Promise.all([
+  const [employees, grants, leaves, regularAllowances] = await Promise.all([
     db.select().from(employeesTable),
     db.select().from(leaveGrantsTable).where(eq(leaveGrantsTable.leaveType, ANNUAL_LEAVE)),
     db.select().from(leavesTable).where(and(eq(leavesTable.leaveType, ANNUAL_LEAVE), inArray(leavesTable.status, ["Approved", "Pending"]))),
+    regularAllowancesByEmployee(),
   ]);
   const name = (e: EmployeeRow) => `${e.firstName}${e.lastName}`.trim() || e.employeeId;
   const rows = employees.filter(e => e.status === "Active").map(e => ({
     employeeId: e.id, employeeCode: e.employeeId, employeeName: name(e), dateOfJoining: e.dateOfJoining,
     ...computeAnnualBalance(e, today, grants.filter(g => g.employeeId === e.id), leaves.filter(l => l.employeeId === e.id)),
   })).sort((a, b) => a.employeeCode.localeCompare(b.employeeCode));
-
-  const unsettled: UnsettledGrant[] = [];
-  for (const grant of grants) {
-    if (grant.source !== "auto" || grant.settledAt) continue;
-    const emp = employees.find(e => e.id === grant.employeeId);
-    if (!emp) continue;
-    const resigned = Boolean(emp.resignationDate && isDateString(emp.resignationDate) && emp.resignationDate <= today) || emp.status === "Inactive";
-    const expired = grant.periodEnd < today;
-    if (!resigned && !expired) continue;
-    const inPeriod = (d: string) => d >= grant.periodStart && d <= grant.periodEnd;
-    const entitled = grants.filter(g => g.employeeId === emp.id && inPeriod(g.periodStart)).reduce((sum, g) => sum + Number(g.days), 0);
-    const used = sumDays(leaves.filter(l => l.employeeId === emp.id && l.status === "Approved" && inPeriod(l.fromDate)));
-    const unusedDays = Math.round((entitled - used) * 10) / 10;
-    if (unusedDays <= 0) continue;
-    const dailyWage = Math.round((Number(emp.salary) || 0) / 30);
-    unsettled.push({
-      grantId: grant.id, employeeId: emp.id, employeeCode: emp.employeeId, employeeName: name(emp),
-      periodStart: grant.periodStart, periodEnd: grant.periodEnd, reason: expired ? "expired" : "resigned",
-      entitled: Math.round(entitled * 10) / 10, used, unusedDays, dailyWage, amount: Math.round(unusedDays * dailyWage),
-    });
-  }
-  unsettled.sort((a, b) => a.periodEnd.localeCompare(b.periodEnd));
+  const unsettled = unsettledAnnualGrants({ employees, grants, leaves, regularAllowances, asOf: today, resignedThrough: today });
   return { today, rows, unsettled };
+}
+
+/** 一位員工要列在薪資單上的特休折發工資（asOf 以前期滿或離職、還沒結清的） */
+export async function annualLeavePayoutsFor(emp: EmployeeRow, asOf: string): Promise<UnsettledGrant[]> {
+  const [grants, leaves, regularAllowances] = await Promise.all([
+    db.select().from(leaveGrantsTable).where(and(eq(leaveGrantsTable.employeeId, emp.id), eq(leaveGrantsTable.leaveType, ANNUAL_LEAVE))),
+    db.select().from(leavesTable).where(and(eq(leavesTable.employeeId, emp.id), eq(leavesTable.leaveType, ANNUAL_LEAVE), eq(leavesTable.status, "Approved"))),
+    regularAllowancesByEmployee([emp.id]),
+  ]);
+  // 這裡只看日期，不看「離職」狀態：狀態已經是離職、但離職日在 asOf 之後的不提前結算
+  return unsettledAnnualGrants({ employees: [{ ...emp, status: "Active" }], grants, leaves, regularAllowances, asOf, resignedThrough: addDays(asOf, -1) });
+}
+
+// ---------- 補休 ----------
+
+type CompEntryRow = typeof compTimeEntriesTable.$inferSelect;
+
+/** 一位員工的補休時數帳與請過的補休（已核准＋待審） */
+export async function loadCompTime(employeeId: number, excludeLeaveId?: number): Promise<{ entries: CompEntryRow[]; uses: { date: string; minutes: number; status: string }[] }> {
+  const [entries, leaves] = await Promise.all([
+    db.select().from(compTimeEntriesTable).where(eq(compTimeEntriesTable.employeeId, employeeId)),
+    db.select().from(leavesTable).where(and(
+      eq(leavesTable.employeeId, employeeId), eq(leavesTable.leaveType, COMP_LEAVE), inArray(leavesTable.status, ["Approved", "Pending"]),
+    )),
+  ]);
+  const uses = leaves.filter(l => l.id !== excludeLeaveId).map(l => ({
+    date: l.fromDate, status: l.status,
+    minutes: Math.round((l.totalHours != null ? Number(l.totalHours) : Number(l.totalDays) * 8) * 60),
+  }));
+  return { entries, uses };
+}
+
+export interface CompBalance {
+  /** 目前可以請的補休（小時）：還沒到期、扣掉已核准與待審的 */
+  remainingHours: number;
+  earnedHours: number;
+  usedHours: number;
+  pendingHours: number;
+  /** 最近一筆到期日（還有剩才有） */
+  nextExpiry: string | null;
+  entries: { id: number; workDate: string; expiresOn: string; hours: number; remainingHours: number; settled: boolean }[];
+}
+
+const toHours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
+
+export function computeCompBalance(entries: CompEntryRow[], uses: { date: string; minutes: number; status: string }[], today: string): CompBalance {
+  const { used } = allocateCompTime(entries, uses);
+  const live = entries.filter(e => !e.settledAt && e.expiresOn >= today);
+  const rows = [...entries].sort((a, b) => a.workDate.localeCompare(b.workDate)).map(e => ({
+    id: e.id, workDate: e.workDate, expiresOn: e.expiresOn, hours: toHours(e.minutes),
+    remainingHours: e.settledAt ? 0 : toHours(Math.max(0, e.minutes - (used.get(e.id) || 0))), settled: Boolean(e.settledAt),
+  }));
+  const withRemaining = live.filter(e => e.minutes - (used.get(e.id) || 0) > 0).map(e => e.expiresOn).sort();
+  const sumUses = (status: string) => toHours(uses.filter(u => u.status === status).reduce((s, u) => s + u.minutes, 0));
+  return {
+    remainingHours: toHours(compTimeAvailable(entries, uses, today)),
+    earnedHours: toHours(entries.reduce((s, e) => s + e.minutes, 0)),
+    usedHours: sumUses("Approved"), pendingHours: sumUses("Pending"),
+    nextExpiry: withRemaining[0] ?? null,
+    entries: rows,
+  };
+}
+
+/** 一位員工要列在薪資單上的補休折發工資（asOf 以前到期或離職、還沒結清的） */
+export async function compTimePayoutsFor(emp: Pick<EmployeeRow, "id" | "resignationDate">, asOf: string): Promise<CompPayoutLine[]> {
+  const { entries, uses } = await loadCompTime(emp.id);
+  if (entries.length === 0) return [];
+  return compTimePayouts({ entries, uses: uses.filter(u => u.status === "Approved"), cutoff: addDays(asOf, -1), resignationDate: emp.resignationDate });
+}
+
+/** 一位員工從某一天起已核准或待審的假單（病假兩年上限、喪假百日內用） */
+export async function leavesSince(employeeId: number, from: string, excludeLeaveId?: number): Promise<LeaveRow[]> {
+  const rows = await db.select().from(leavesTable).where(and(
+    eq(leavesTable.employeeId, employeeId),
+    inArray(leavesTable.status, ["Approved", "Pending"]),
+    gte(leavesTable.toDate, from),
+  ));
+  return rows.filter(r => r.id !== excludeLeaveId);
 }
 
 /** 一位員工某一年已核准或待審的假單（檢查年度上限用） */

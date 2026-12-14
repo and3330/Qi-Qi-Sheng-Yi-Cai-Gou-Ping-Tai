@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import crypto from "crypto";
 import { currentTenantId } from "@workspace/erp-db";
 import { internalHeaders } from "../lib/internal-auth";
 import { buildQuotationPdf, quotationPdfPath } from "../lib/quotation-pdf";
@@ -34,6 +35,8 @@ export const adminToolSchemas = {
     email: z.string().trim().max(200).optional(),
     webhook: z.boolean().optional(),
     message: z.string().trim().max(500).optional(),
+    /** 第一次呼叫不帶：只回傳預覽和確認碼，不會寄。使用者說 OK 後帶同一組內容和確認碼再呼叫一次才寄出 */
+    confirm_code: z.string().trim().max(200).optional(),
   }).strict(),
 };
 
@@ -116,6 +119,10 @@ export async function erpRequest(args: unknown) {
   if (!tenantId) throw new Error("Tenant context required");
   const path = normalizePath(p.path);
   if (!path) return { ok: false, status: 400, error: "路徑格式不正確：請用 /purchase-orders 這種以斜線開頭的路徑，查詢條件放在 query" };
+  // 銷貨發票不能單獨開（老闆 2026-12-06）：一定從銷貨訂單開
+  if (p.method === "POST" && path === "/invoices" && !/purchase/i.test(String((p.body as any)?.invoiceType ?? ""))) {
+    return { ok: false, status: 400, error: "銷貨發票不能單獨建立，要從銷貨訂單開立。請先問使用者是哪一張銷貨訂單（GET /sales-orders 查），再用 POST /sales-orders/:id/invoices；還沒有銷貨訂單就先建立銷貨訂單。" };
+  }
   const agent = currentAgent();
   const verdict = judgeRequest(p.method, path, p.body, { actions: agent?.actions });
   if (!verdict.allowed && verdict.review && agent && verdict.category) {
@@ -164,6 +171,24 @@ export async function getQuotationPdf(args: unknown) {
   };
 }
 
+const SEND_CONFIRM_TTL_MS = 24 * 60 * 60 * 1000;
+type SendArgs = { quotation_id: number; email?: string; webhook?: boolean; message?: string };
+function sendConfirmSignature(tenantId: number, p: SendArgs, expiresAt: number): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new Error("SESSION_SECRET is required");
+  return crypto.createHmac("sha256", secret).update(JSON.stringify(["send_quotation_pdf", tenantId, p.quotation_id, p.email ?? "", !!p.webhook, p.message ?? "", expiresAt])).digest("hex").slice(0, 32);
+}
+export function sendConfirmCode(tenantId: number, p: SendArgs, expiresAt: number): string {
+  return `${expiresAt}.${sendConfirmSignature(tenantId, p, expiresAt)}`;
+}
+export function sendConfirmValid(tenantId: number, p: SendArgs, code: string, now = Date.now()): boolean {
+  const [exp, signature] = code.split(".");
+  const expiresAt = Number(exp);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt < now || !signature) return false;
+  const expected = sendConfirmSignature(tenantId, p, expiresAt);
+  return signature.length === expected.length && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+}
+
 /** 把 PDF 送出去：寄到指定 Email（附件），以及／或送到老闆預先設定的網址 */
 export async function sendQuotationPdf(args: unknown) {
   const p = adminToolSchemas.send_quotation_pdf.parse(args);
@@ -177,6 +202,17 @@ export async function sendQuotationPdf(args: unknown) {
   if (p.webhook && !webhookOk) return { ok: false, error: "還沒設定接收 PDF 的網址：請老闆在 Replit 的 Secrets 設定 ERP_AI_PDF_WEBHOOK_URL（https 開頭）" };
 
   const pdf = await buildQuotationPdf(p.quotation_id);
+  // 先給預覽、使用者說 OK 才寄（老闆 2026-12-06）：確認碼綁住這一次的報價單、收件人和內容，改了任何一項就要重新確認
+  if (!p.confirm_code) {
+    const expiresAt = Date.now() + SEND_CONFIRM_TTL_MS;
+    return {
+      ok: true, pending: true, sent: false,
+      preview: { quotationNumber: pdf.quotationNumber, customerName: pdf.customerName, grandTotal: pdf.grandTotal, fileName: pdf.fileName, email: p.email ?? null, webhook: !!p.webhook, message: p.message || "附上報價單，請查收。" },
+      confirm_code: sendConfirmCode(tenantId, p, expiresAt),
+      next: "還沒有寄出。請把報價單號、客戶、金額、收件人念給使用者確認；使用者說 OK 之後，用完全相同的內容加上 confirm_code 再呼叫一次 send_quotation_pdf 才會寄出。確認碼 24 小時內有效。",
+    };
+  }
+  if (!sendConfirmValid(tenantId, p, p.confirm_code)) return { ok: false, error: "確認碼不對或已過期（收件人、報價單或內容改過也要重新確認）。請不帶 confirm_code 再呼叫一次，取得新的預覽給使用者確認" };
   const link = quotationPdfPath(tenantId, p.quotation_id);
   const downloadUrl = publicBase() + link.path;
   const base64 = Buffer.from(pdf.bytes).toString("base64");

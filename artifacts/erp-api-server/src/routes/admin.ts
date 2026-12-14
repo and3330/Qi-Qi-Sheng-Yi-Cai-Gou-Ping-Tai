@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { pgErrorCode } from "../lib/pg-error";
 import { eq, and, sql } from "drizzle-orm";
-import { db, pool, sessionPool, adminUsersTable, employeesTable, runtimeDatabaseProvider } from "@workspace/erp-db";
+import { db, pool, sessionPool, adminUsersTable, employeesTable, auditLogsTable, runtimeDatabaseProvider } from "@workspace/erp-db";
 import { verifyPassword, hashPassword } from "../lib/auth";
 import { requireAuth, requireRole, sessionOnly } from "../middleware/require-auth";
 import { loginRateLimit, sensitiveRateLimit } from "../middleware/rate-limit";
@@ -102,7 +102,52 @@ router.get("/admin/me", async (req, res): Promise<void> => {
   } catch (err) {
     (req as any).log?.error({ err }, "custom role lookup failed");
   }
-  res.json({ ...user, customRole });
+  const by = req.session?.impersonator;
+  res.json({ ...user, customRole, impersonatedBy: by ? { id: by.id, username: by.username, displayName: by.displayName } : null });
+});
+
+const saveSession = (req: any) => new Promise<void>((resolve, reject) => req.session.save((err: unknown) => err ? reject(err) : resolve()));
+
+/**
+ * 登入這個員工帳號（老闆 2026-12-06）：只有平台管理員可以，直接用那位同事的身分看畫面，
+ * 確認他的權限設定對不對。只限同一家公司、啟用中的帳號；每次開始、結束都寫進操作紀錄。
+ * 期間所有操作都算在那位同事身上，所以畫面上方會一直顯示提示，按「結束」換回平台管理員。
+ */
+router.post("/admin/users/:id/impersonate", requireAuth, sensitiveRateLimit, async (req, res): Promise<void> => {
+  const actor = req.session!.user!;
+  if (req.session!.impersonator) { res.status(409).json({ error: "現在已經登入別人的帳號，請先結束再換人" }); return; }
+  if (actor.role !== "super_admin") { res.status(403).json({ error: "只有平台管理員可以登入員工帳號" }); return; }
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "帳號不正確" }); return; }
+  if (id === actor.id) { res.status(400).json({ error: "這是你自己的帳號" }); return; }
+  const tenantId = reqTenantId(req);
+  const [target] = await db.select().from(adminUsersTable).where(and(eq(adminUsersTable.id, id), eq(adminUsersTable.tenantId, tenantId)));
+  if (!target) { res.status(404).json({ error: "找不到這個帳號" }); return; }
+  if (!target.isActive) { res.status(409).json({ error: "這個帳號已停用，不能登入" }); return; }
+  await db.insert(auditLogsTable).values({
+    action: "login", module: "Admin", documentType: "AdminUser", documentId: target.id, documentNumber: target.username,
+    userName: actor.displayName || actor.username,
+    description: `平台管理員 ${actor.displayName || actor.username} 登入員工帳號 ${target.displayName || target.username}（檢查權限）`,
+  });
+  req.session!.impersonator = actor;
+  req.session!.user = { id: target.id, username: target.username, displayName: target.displayName, role: target.role, employeeId: target.employeeId, tenantId: actor.tenantId, companyCode: actor.companyCode };
+  await saveSession(req);
+  res.json({ ok: true });
+});
+
+router.post("/admin/impersonate/stop", requireAuth, async (req, res): Promise<void> => {
+  const original = req.session!.impersonator;
+  if (!original) { res.status(409).json({ error: "現在沒有登入別人的帳號" }); return; }
+  const was = req.session!.user!;
+  await db.insert(auditLogsTable).values({
+    action: "logout", module: "Admin", documentType: "AdminUser", documentId: was.id, documentNumber: was.username,
+    userName: original.displayName || original.username,
+    description: `平台管理員 ${original.displayName || original.username} 結束登入員工帳號 ${was.displayName || was.username}`,
+  });
+  req.session!.user = original;
+  delete req.session!.impersonator;
+  await saveSession(req);
+  res.json({ ok: true });
 });
 
 router.get("/admin/users", requireRole("owner", "admin"), async (_req, res): Promise<void> => {

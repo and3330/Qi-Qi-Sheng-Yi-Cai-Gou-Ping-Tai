@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
-import { db, accountsTable, departmentsTable, journalEntriesTable, projectsTable } from "@workspace/erp-db";
+import { and, eq, gte, inArray, lte, ne, notInArray } from "drizzle-orm";
+import { db, accountsTable, departmentsTable, journalEntriesTable, projectsTable, vouchersTable } from "@workspace/erp-db";
 import { requireAuth, requireRole } from "../middleware/require-auth";
 
 const router: IRouter = Router();
@@ -20,11 +20,13 @@ interface Totals {
 interface BuReportRow extends Totals {
   departmentId: number | null;
   name: string;
+  /** 實收業績：期間內已確認收款單收到的錢（老闆 2026-12-04：真的收到錢才算業績） */
+  received: number;
   netProfit: number;
   internalTransferOut: number;
   internalTransferIn: number;
   adjustedNet: number;
-  projects: Array<Totals & { projectId: number; name: string; net: number }>;
+  projects: Array<Totals & { projectId: number; name: string; net: number; received: number }>;
 }
 
 router.get(
@@ -40,7 +42,7 @@ router.get(
       return;
     }
 
-    const [departments, projects, accounts, entries] = await Promise.all([
+    const [departments, projects, accounts, entries, receipts] = await Promise.all([
       db.select({ id: departmentsTable.id, name: departmentsTable.name })
         .from(departmentsTable)
         .where(eq(departmentsTable.isActive, true))
@@ -65,6 +67,15 @@ router.get(
           ne(journalEntriesTable.status, "Draft"),
           gte(journalEntriesTable.entryDate, startDate),
           lte(journalEntriesTable.entryDate, endDate),
+        )),
+      // 業績看實收：已確認的收款單（草稿、作廢的不算），照收款日期
+      db.select({ totalAmount: vouchersTable.totalAmount, projectId: vouchersTable.projectId, departmentId: vouchersTable.departmentId })
+        .from(vouchersTable)
+        .where(and(
+          eq(vouchersTable.voucherType, "Receipt"),
+          notInArray(vouchersTable.status, ["草稿", "已作廢"]),
+          gte(vouchersTable.voucherDate, startDate),
+          lte(vouchersTable.voucherDate, endDate),
         )),
     ]);
 
@@ -120,11 +131,22 @@ router.get(
       }
     }
 
+    // 實收業績的歸屬跟損益同一套：收款單自己的部門優先，沒有就看專案所屬部門
+    const received = new Map<number | null, number>();
+    const projectReceived = new Map<number, number>();
+    for (const receipt of receipts) {
+      const amount = Number(receipt.totalAmount) || 0;
+      const project = receipt.projectId ? projectMap.get(receipt.projectId) : undefined;
+      const departmentId = receipt.departmentId ?? project?.departmentId ?? null;
+      received.set(departmentId, (received.get(departmentId) || 0) + amount);
+      if (project && project.departmentId === departmentId) projectReceived.set(project.id, (projectReceived.get(project.id) || 0) + amount);
+    }
+
     const makeProjects = (departmentId: number | null) => projects
       .filter(project => project.departmentId === departmentId)
       .map(project => {
         const value = projectTotals.get(project.id) || { revenue: 0, expense: 0 };
-        return { projectId: project.id, name: project.name, ...value, net: value.revenue - value.expense };
+        return { projectId: project.id, name: project.name, ...value, net: value.revenue - value.expense, received: projectReceived.get(project.id) || 0 };
       });
 
     const result: BuReportRow[] = departments.map(department => {
@@ -135,6 +157,7 @@ router.get(
       return {
         departmentId: department.id,
         name: department.name,
+        received: received.get(department.id) || 0,
         ...value,
         netProfit,
         internalTransferOut,
@@ -148,6 +171,7 @@ router.get(
     result.push({
       departmentId: null,
       name: "未分配",
+      received: received.get(null) || 0,
       ...unallocated,
       netProfit: unallocated.revenue - unallocated.expense,
       internalTransferOut: 0,

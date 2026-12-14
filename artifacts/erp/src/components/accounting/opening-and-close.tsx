@@ -77,7 +77,7 @@ export function OpeningBalanceButton({ onDone }: { onDone?: () => void }) {
           {opening?.entry ? (
             <div className="space-y-3 text-sm">
               <p>已經開過帳了：開帳分錄 <span className="font-mono">{opening.entry.entryNumber}</span>（{opening.entry.entryDate}，合計 {money(opening.entry.totalDebit)}）。</p>
-              <p className="text-muted-foreground">要重新輸入，請先在日記帳找到這張分錄按「沖銷」，再回來這裡。</p>
+              <p className="text-muted-foreground">要重新輸入，請先在會計交易處理找到這張分錄按「沖銷」，再回來這裡。</p>
             </div>
           ) : (
             <div className="space-y-4">

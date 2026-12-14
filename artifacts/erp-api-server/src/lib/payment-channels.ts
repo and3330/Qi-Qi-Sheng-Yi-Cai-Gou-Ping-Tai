@@ -47,7 +47,7 @@ export async function openReceivables(tx: any, channelId: number, lock = false):
   const rows = await (lock ? query.for("update") : query);
   return rows.map((r: any) => ({
     id: r.id, externalRef: r.externalRef, orderNumber: r.orderNumber, amount: Number(r.amount),
-    projectId: r.projectId, departmentId: r.departmentId, expectedFee: r.expectedFee === null ? null : Number(r.expectedFee),
+    projectId: r.projectId, departmentId: r.departmentId, expectedFee: r.expectedFee === null ? null : Number(r.expectedFee), entryDate: r.entryDate,
   }));
 }
 

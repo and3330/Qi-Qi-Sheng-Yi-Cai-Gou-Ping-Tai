@@ -6,7 +6,7 @@ import type { Request, Response, NextFunction } from "express";
  *
  * 不在這裡處理的：
  * - 由其他單據轉出的單據（例如訂單轉出貨單）沿用來源單據的專案，不經過這些路徑。
- * - 日記帳分錄：只有動到收入／費用科目時才要求專案，在 journal-entries 路由內判斷。
+ * - 會計交易分錄：只有動到收入／費用科目時才要求專案，在 journal-entries 路由內判斷。
  */
 export const PROJECT_REQUIRED_MESSAGE = "請選擇專案：每一筆收入與支出都必須歸屬到專案";
 

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import {pgTable, text, serial, timestamp, integer, numeric, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import {pgTable, boolean, text, serial, timestamp, integer, numeric, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { customersTable } from "./customers";
@@ -39,6 +39,8 @@ export const salesOrdersTable = pgTable("sales_orders", {
   coursePeriod: text("course_period"),
   warehouseCode: text("warehouse_code"),
   transactionType: text("transaction_type"),
+  // 單價含不含稅：true＝稅內（單價已含稅，預設）、false＝稅外（單價未稅，另加 5%）。總額一律是含稅金額
+  taxIncluded: boolean("tax_included").notNull().default(true),
   dateDetails: text("date_details"),
   remarks: text("remarks"),
 

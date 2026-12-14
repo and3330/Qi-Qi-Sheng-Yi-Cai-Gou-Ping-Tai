@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { eq, sql } from "drizzle-orm";
 import { db, tenantsTable, creditTransactionsTable, type Tenant } from "@workspace/erp-db";
+import { DEMO_COMPANY_CODE, PLANS } from "../lib/pricing";
 
 /** 60 秒租戶快取，避免每個請求都查 tenants */
 const tenantCache = new Map<number, { tenant: Tenant; at: number }>();
@@ -21,7 +22,10 @@ export async function loadTenant(tenantId: number, fresh = false): Promise<Tenan
 /** 訂閱有效（含試用中/豁免）判斷 */
 export function isSubscriptionActive(tenant: Tenant): boolean {
   if (tenant.isExempt) return true;
-  if (tenant.status === "active") return true;
+  // 共用試用公司不會到期（AI 點數仍照扣，用完就沒有）
+  if (tenant.companyCode === DEMO_COMPANY_CODE) return true;
+  // 預付制：有到期日就看到期日；沒有到期日的是舊資料，照原本算有效
+  if (tenant.status === "active") return !tenant.paidUntil || new Date(tenant.paidUntil) > new Date();
   if (tenant.status === "trialing" && tenant.trialEndsAt && new Date(tenant.trialEndsAt) > new Date()) return true;
   return false;
 }
@@ -43,7 +47,7 @@ export async function subscriptionGate(req: Request, res: Response, next: NextFu
     res.status(402).json({
       error: "訂閱已到期",
       code: "subscription_required",
-      message: "免費試用已結束或訂閱已停用，請訂閱後繼續使用（US$49/月）。",
+      message: `免費試用已結束或訂閱已停用，請訂閱後繼續使用（月繳 NT$${PLANS.monthly.amountTwd.toLocaleString("en-US")}，年繳 NT$${PLANS.yearly.amountTwd.toLocaleString("en-US")}）。`,
     });
     return;
   }
@@ -70,7 +74,7 @@ export function aiCreditGuard(cost = 1) {
       res.status(402).json({
         error: "AI 點數不足",
         code: "credits_required",
-        message: "AI 點數已用完，請購買點數（US$10 = 100 點）後繼續使用。",
+        message: "AI 點數已用完，請購買點數後繼續使用。",
       });
       return;
     }

@@ -16,6 +16,10 @@ export interface PostedRule {
   passStatuses?: string[];
   /** 有寫的話：只有改到這些欄位才要審，其他照原本流程走（例如付款申請只審備註，核准、付款是它自己的流程） */
   gateFields?: string[];
+  /** 這些欄位只是說明性資料、不影響帳：只改到它們就直接生效，不用審（老闆 2026-11-26：更新分類不用審批） */
+  freeFields?: string[];
+  /** 已經不用審的單（老闆 2026-12-02：改銷貨單不用審批，財務類的才要）。規則留著，只為了讓改規則之前送出、還沒審的申請可以照常核准 */
+  retired?: boolean;
 }
 
 const id = String.raw`(\d+)`;
@@ -24,7 +28,7 @@ export const POSTED_RULES: PostedRule[] = [
   { method: "POST", pattern: new RegExp(`^/invoices/${id}/write-off$`), table: "invoices", numberColumn: "invoice_number", label: "發票", action: "沖銷呆帳" },
   { method: "POST", pattern: new RegExp(`^/invoices/${id}/cancel-write-off$`), table: "invoices", numberColumn: "invoice_number", label: "發票", action: "取消沖銷呆帳" },
   { method: "POST", pattern: new RegExp(`^/invoices/${id}/void-ecpay$`), table: "invoices", numberColumn: "invoice_number", label: "發票", action: "作廢電子發票" },
-  { method: "PATCH", pattern: new RegExp(`^/sales-orders/${id}$`), table: "sales_orders", numberColumn: "order_number", label: "銷貨單", action: "修改", postedStatuses: ["Confirmed", "To Deliver", "Completed"], passStatuses: ["To Deliver", "Completed"] },
+  { method: "PATCH", pattern: new RegExp(`^/sales-orders/${id}$`), table: "sales_orders", numberColumn: "order_number", label: "銷貨單", action: "修改", postedStatuses: ["Confirmed", "To Deliver", "Completed"], passStatuses: ["To Deliver", "Completed"], freeFields: ["templateId", "extraFields"], retired: true },
   { method: "PATCH", pattern: new RegExp(`^/payment-requests/${id}$`), table: "payment_requests", numberColumn: "request_number", label: "付款申請", action: "修改", postedStatuses: ["Approved", "Paid"], gateFields: ["remarks"] },
   { method: "POST", pattern: new RegExp(`^/payment-requests/${id}/void$`), table: "payment_requests", numberColumn: "request_number", label: "付款申請", action: "作廢", postedStatuses: ["Paid"] },
   { method: "PATCH", pattern: new RegExp(`^/delivery-notes/${id}$`), table: "delivery_notes", numberColumn: "note_number", label: "出貨單", action: "修改", postedStatuses: ["Submitted", "Completed"], passStatuses: ["Completed"] },
@@ -41,10 +45,11 @@ export const POSTED_RULES: PostedRule[] = [
   { method: "PUT", pattern: new RegExp(`^/salary-slips/${id}/status$`), table: "salary_slips", numberColumn: "concat(year, '/', month, ' #', id)", label: "薪資單", action: "改狀態", postedStatuses: ["paid"] },
 ];
 
-export function matchPostedRule(method: string, path: string): { rule: PostedRule; id: number } | null {
+/** includeRetired：核准舊申請時用，連已經不用審的單也找得到；一般擋修改時不要帶 */
+export function matchPostedRule(method: string, path: string, includeRetired = false): { rule: PostedRule; id: number } | null {
   const m = method.toUpperCase();
   for (const rule of POSTED_RULES) {
-    if (rule.method !== m) continue;
+    if (rule.method !== m || (rule.retired && !includeRetired)) continue;
     const hit = rule.pattern.exec(path);
     if (hit) return { rule, id: Number(hit[1]) };
   }
@@ -62,6 +67,12 @@ export function isNormalFlow(rule: PostedRule, body: unknown): boolean {
   if (!rule.passStatuses || !body || typeof body !== "object") return false;
   const keys = Object.keys(body as object).filter(k => (body as any)[k] !== undefined);
   return keys.length === 1 && keys[0] === "status" && rule.passStatuses.includes(String((body as any).status));
+}
+
+/** 改到的欄位全部都是不用審的（例如銷貨單只換分類）：直接照原本流程存 */
+export function onlyFreeFields(rule: PostedRule, changed: Record<string, unknown>): boolean {
+  const keys = Object.keys(changed);
+  return !!rule.freeFields && keys.length > 0 && keys.every(k => rule.freeFields!.includes(k));
 }
 
 /** 送審時看得懂的「改之前」：把資料表欄位（snake_case）對到送來的欄位（camelCase） */

@@ -62,10 +62,10 @@ async function explodeBom(
 
 router.post("/production-planning/generate-from-so", async (req, res): Promise<void> => {
   const { salesOrderId } = req.body;
-  if (!salesOrderId) { res.status(400).json({ error: "必須指定銷售訂單" }); return; }
+  if (!salesOrderId) { res.status(400).json({ error: "必須指定銷貨單" }); return; }
 
   const [so] = await db.select().from(salesOrdersTable).where(eq(salesOrdersTable.id, Number(salesOrderId)));
-  if (!so) { res.status(404).json({ error: "銷售訂單不存在" }); return; }
+  if (!so) { res.status(404).json({ error: "銷貨單不存在" }); return; }
 
   const soItems = so.items as Array<{ itemId: number; quantity: number }>;
   if (!soItems || soItems.length === 0) { res.status(400).json({ error: "訂單無品項" }); return; }

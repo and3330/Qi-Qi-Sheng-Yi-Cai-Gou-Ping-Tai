@@ -44,7 +44,7 @@ export function splitByChannel<T extends ChannelRule>(channels: T[], payments: A
   return { byChannel, direct };
 }
 
-export interface OpenReceivable { id: number; externalRef: string; orderNumber: string | null; amount: number; projectId: number | null; departmentId: number | null; expectedFee?: number | null }
+export interface OpenReceivable { id: number; externalRef: string; orderNumber: string | null; amount: number; projectId: number | null; departmentId: number | null; expectedFee?: number | null; entryDate?: string | null }
 export interface PayoutLineInput { ref: string; amount?: number | null; fee?: number | null }
 export interface PayoutMatch { receivableId: number; ref: string; orderNumber: string | null; amount: number; fee: number; expectedFee: number | null; projectId: number | null; departmentId: number | null }
 export interface PayoutPlan {
@@ -162,3 +162,44 @@ export function payoutBalanceProblem(plan: PayoutPlan, bankAmount: number): stri
   return null;
 }
 
+// ───────── 帳齡：還沒撥款的欠款掛了多久 ─────────
+
+export const AGING_BUCKETS = [
+  { key: "d0_7", label: "0–7 天", maxDays: 7 },
+  { key: "d8_14", label: "8–14 天", maxDays: 14 },
+  { key: "d15_30", label: "15–30 天", maxDays: 30 },
+  { key: "d31plus", label: "超過 30 天", maxDays: null },
+] as const;
+export type AgingBucketKey = typeof AGING_BUCKETS[number]["key"];
+
+/** 從入帳日到今天過了幾天（兩個都是 YYYY-MM-DD；未來的日期算 0 天） */
+export function agingDays(entryDate: string, today: string): number {
+  const from = Date.parse(`${String(entryDate).slice(0, 10)}T00:00:00Z`), to = Date.parse(`${today.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(from) || Number.isNaN(to)) return 0;
+  return Math.max(0, Math.round((to - from) / 86400000));
+}
+
+export const agingBucketOf = (days: number): AgingBucketKey => AGING_BUCKETS.find(b => b.maxDays !== null && days <= b.maxDays)?.key ?? "d31plus";
+
+export interface ChannelAging {
+  channelId: number;
+  buckets: Record<AgingBucketKey, { amount: number; count: number }>;
+  amount: number; count: number; oldestDays: number | null;
+}
+
+/** 把還沒撥款的欠款（可以是已經按通路、日期加總過的）依帳齡分到四格（純計算）。退款是負數，照樣算進所在的那一格 */
+export function summarizeAging(rows: Array<{ channelId: number; entryDate: string; amount: number; count?: number }>, today: string): ChannelAging[] {
+  const byChannel = new Map<number, ChannelAging>();
+  for (const row of rows) {
+    const entry = byChannel.get(row.channelId) ?? {
+      channelId: row.channelId, amount: 0, count: 0, oldestDays: null,
+      buckets: { d0_7: { amount: 0, count: 0 }, d8_14: { amount: 0, count: 0 }, d15_30: { amount: 0, count: 0 }, d31plus: { amount: 0, count: 0 } },
+    };
+    const days = agingDays(row.entryDate, today), count = row.count ?? 1, bucket = entry.buckets[agingBucketOf(days)];
+    bucket.amount = round2(bucket.amount + Number(row.amount)); bucket.count += count;
+    entry.amount = round2(entry.amount + Number(row.amount)); entry.count += count;
+    entry.oldestDays = entry.oldestDays === null ? days : Math.max(entry.oldestDays, days);
+    byChannel.set(row.channelId, entry);
+  }
+  return [...byChannel.values()].sort((a, b) => a.channelId - b.channelId);
+}

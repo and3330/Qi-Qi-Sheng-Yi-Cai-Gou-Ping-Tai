@@ -20,6 +20,10 @@ export const suppliersTable = pgTable("suppliers", {
   // 預設付款條件：開發票時自動帶入
   paymentTermId: integer("payment_term_id"),
   category: text("category").default("一般供應商"),
+  // 匯款資料（老闆 2026-12-09）：付款給這家供應商時匯到哪裡
+  bankName: text("bank_name"),
+  bankCode: text("bank_code"),
+  bankAccountNumber: text("bank_account_number"),
   // 停用：不再往來的對象。資料與歷史單據都留著，只是開單選對象時不會出現
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

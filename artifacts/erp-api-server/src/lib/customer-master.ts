@@ -6,6 +6,7 @@ import { isValidTaiwanTaxId } from "./tax-id-tw";
 export const CUSTOMER_TEXT_FIELDS = [
   "name", "customerCode", "shortName", "email", "phone", "mobile", "contactPerson",
   "salesPerson", "address", "city", "country", "taxId", "category", "remarks",
+  "bankName", "bankBranch", "bankAccountName", "bankAccountNumber",
 ] as const;
 export type CustomerTextField = typeof CUSTOMER_TEXT_FIELDS[number];
 export type CustomerInput = { name: string } & Partial<Record<Exclude<CustomerTextField, "name">, string | null>>;

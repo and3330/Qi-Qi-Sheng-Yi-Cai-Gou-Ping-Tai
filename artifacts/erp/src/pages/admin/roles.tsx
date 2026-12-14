@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { navGroups, topLevelNavs, type NavGroup } from "@/components/layout/sidebar";
@@ -67,6 +68,46 @@ function flattenPages(): PageRow[] {
   return rows.filter((row, i) => rows.findIndex((r) => r.path === row.path) === i);
 }
 
+/**
+ * 簡單模式：一個模組（選單上的一個資料夾）一個開關，打開＝裡面的功能全部能用，關掉＝看不到。
+ * 老闆 2026-11-19：權限勾選表太細搞不清楚，新增角色時只要決定每個模組能不能用。
+ */
+interface ModuleRow { key: string; group: string; label: string; pages: PageRow[] }
+const ALL_ACTIONS: Action[] = ["view", "create", "edit", "delete"];
+
+function groupModules(pages: PageRow[]): ModuleRow[] {
+  const map = new Map<string, ModuleRow>();
+  for (const page of pages) {
+    const label = page.folder || page.label;
+    const key = `${page.group}／${label}`;
+    if (!map.has(key)) map.set(key, { key, group: page.group, label, pages: [] });
+    map.get(key)!.pages.push(page);
+  }
+  return [...map.values()];
+}
+
+/** 伺服器端有角色限制的模組：要用這些，基礎角色得是對應的角色 */
+const FINANCE_MODULES = ["會計作業", "收付款", "報表中心", "BI 決策中心"];
+const HR_MODULES = ["組織與員工", "出勤與打卡"];
+const PAYROLL_MODULES = ["薪資與保險"];
+const MANAGER_MODULES = ["AI 助理", "模板設定", "審批與通知"];
+
+/** 依打開的模組自動挑基礎角色：挑能讓這些模組都用得了、其餘權限最少的那一個 */
+function pickBaseRole(onLabels: string[]): { role: string; conflict: string | null } {
+  const any = (list: string[]) => onLabels.some((label) => list.includes(label));
+  const finance = any(FINANCE_MODULES);
+  if (any(HR_MODULES)) {
+    return {
+      role: "hr_admin",
+      conflict: finance ? "人事（組織與員工、出勤與打卡）和財務（會計、收付款、報表）不能放在同一個自訂角色：系統先用「人資」當基礎，財務模組會打不開。請關掉其中一邊；兩邊都要管的人，帳號要設成「系統管理員」。" : null,
+    };
+  }
+  if (any(PAYROLL_MODULES)) return { role: "finance_admin", conflict: null };
+  if (finance) return { role: "accountant", conflict: null };
+  if (any(MANAGER_MODULES)) return { role: "manager", conflict: null };
+  return { role: "viewer", conflict: null };
+}
+
 const INVOICE_SWITCHES = [
   { path: "/actions/invoices/issue", label: "開立綠界電子發票" },
   { path: "/actions/invoices/print", label: "列印／下載發票 PDF" },
@@ -83,6 +124,13 @@ export default function RolesPage() {
   const [keyword, setKeyword] = useState("");
   /** 正在編輯的內建角色（null＝編輯自訂角色） */
   const [builtin, setBuiltin] = useState<BuiltinRole | null>(null);
+  /** simple＝每個模組一個開關；advanced＝原本逐頁勾檢視／新增／修改／刪除 */
+  const [mode, setMode] = useState<"simple" | "advanced">("simple");
+  /** 基礎角色跟著打開的模組自動決定；在進階裡手動選過就不再自動改 */
+  const [autoBase, setAutoBase] = useState(true);
+  const modules = useMemo(() => groupModules(pages), [pages]);
+  const onLabels = (permissions: Record<string, Action[]>) =>
+    modules.filter((m) => m.pages.some((p) => permissions[p.path]?.length)).map((m) => m.label);
 
   const { data, isLoading } = useQuery<{ roles: CustomRole[]; baseRoles: string[] }>({ queryKey: ["/erp-api/roles"], queryFn: () => api("/roles") });
   const { data: accounts = [] } = useQuery<AccountRow[]>({ queryKey: ["/erp-api/admin/users"], queryFn: () => api("/admin/users") });
@@ -95,8 +143,10 @@ export default function RolesPage() {
   const usable = (row: PageRow) => !row.roles || row.roles.includes(form.baseRole);
   const usablePages = pages.filter(usable);
 
-  const openCreate = () => { setBuiltin(null); setEditingId(null); setForm(emptyForm); setKeyword(""); setOpen(true); };
+  const openCreate = () => { setBuiltin(null); setEditingId(null); setForm(emptyForm); setKeyword(""); setMode("simple"); setAutoBase(true); setOpen(true); };
   const openBuiltin = (role: BuiltinRole) => {
+    setMode("simple");
+    setAutoBase(false);
     setBuiltin(role);
     setEditingId(null);
     setForm({ ...emptyForm, name: role.name, baseRole: role.role, permissions: { ...role.permissions } });
@@ -104,6 +154,9 @@ export default function RolesPage() {
     setOpen(true);
   };
   const openEdit = (role: CustomRole) => {
+    setMode("simple");
+    // 原本的基礎角色跟自動挑的一樣才繼續自動；之前手動選過的就保留
+    setAutoBase(role.baseRole === pickBaseRole(onLabels(role.permissions)).role);
     setBuiltin(null);
     setEditingId(role.id);
     setForm({ name: role.name, description: role.description, baseRole: role.baseRole, permissions: { ...role.permissions }, userIds: [...role.userIds] });
@@ -128,6 +181,14 @@ export default function RolesPage() {
       setActions(path, ACTIONS.map((a) => a.key).filter((a) => a === action || a === "view" || current.includes(a)));
     }
   };
+  /** 打開或關掉整個模組；自訂角色的基礎角色跟著重新挑 */
+  const setModule = (module: ModuleRow, on: boolean) =>
+    setForm((f) => {
+      const permissions = { ...f.permissions };
+      for (const page of module.pages) { if (on) permissions[page.path] = [...ALL_ACTIONS]; else delete permissions[page.path]; }
+      const baseRole = !builtin && autoBase ? pickBaseRole(onLabels(permissions)).role : f.baseRole;
+      return { ...f, permissions, baseRole };
+    });
   const fill = (rows: PageRow[], actions: Action[]) =>
     setForm((f) => {
       const permissions = { ...f.permissions };
@@ -174,7 +235,7 @@ export default function RolesPage() {
     if (builtin) { saveMutation.mutate(); return; }
     if (!form.name.trim()) { toast({ title: "請填寫角色名稱", variant: "destructive" }); return; }
     if (!usablePages.some((row) => form.permissions[row.path]?.length)) {
-      toast({ title: "請至少勾選一個功能", description: "一個功能都沒勾的角色登入後什麼都不能做", variant: "destructive" });
+      toast({ title: "請至少打開一個模組", description: "什麼都沒開的角色登入後什麼都不能做", variant: "destructive" });
       return;
     }
     saveMutation.mutate();
@@ -185,10 +246,19 @@ export default function RolesPage() {
   const grouped = visiblePages.reduce<Record<string, PageRow[]>>((acc, row) => { (acc[row.group] ||= []).push(row); return acc; }, {});
   const assignable = accounts.filter((a) => !UNASSIGNABLE.includes(a.role));
   const checkedCount = usablePages.filter((row) => form.permissions[row.path]?.length).length;
+  /** 每個模組現在的狀態：全部可用／部分可用（進階裡調過）／不可使用；以及有幾項這個基礎角色本來就用不到 */
+  const moduleState = (m: ModuleRow) => {
+    const usableRows = m.pages.filter(usable);
+    const anyOn = m.pages.some((p) => form.permissions[p.path]?.length);
+    const full = usableRows.length > 0 && usableRows.every((p) => (form.permissions[p.path] || []).length === ALL_ACTIONS.length);
+    return { state: !anyOn ? "off" : full ? "on" : "partial", blocked: m.pages.length - usableRows.length, noneUsable: usableRows.length === 0 };
+  };
+  const onModuleCount = modules.filter((m) => moduleState(m).state !== "off").length;
+  const baseConflict = !builtin ? pickBaseRole(onLabels(form.permissions)).conflict : null;
 
   return (
     <div className="space-y-6">
-      <PageHeader title="角色管理" description="調整預設角色，或自己建立角色，逐一勾選每個功能可以檢視、新增、修改或刪除" onAdd={openCreate} addLabel="新增角色" />
+      <PageHeader title="角色管理" description="新增角色時，每個模組選「可使用」或「不可使用」就好；要細到只能看不能改，再用進階設定" onAdd={openCreate} addLabel="新增角色" />
 
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2 text-base"><ShieldCheck size={18} className="text-primary" />自訂角色</CardTitle></CardHeader>
@@ -270,8 +340,9 @@ export default function RolesPage() {
         <DialogContent className="md:max-w-4xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>{builtin ? `編輯預設角色「${ROLE_LABELS[builtin.role] || builtin.name}」` : editingId ? "編輯角色" : "新增角色"}</DialogTitle></DialogHeader>
 
-          <div className="space-y-5">
-            {builtin && <p className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[builtin.role]}。改完按「儲存」；想回到系統原本的設定，按「恢復預設」。</p>}
+          {/* min-w-0：視窗是 grid，模組說明那行很長時不能把整個視窗撐寬 */}
+          <div className="min-w-0 space-y-5">
+            {builtin &&<p className="text-sm text-muted-foreground">{ROLE_DESCRIPTIONS[builtin.role]}。改完按「儲存」；想回到系統原本的設定，按「恢復預設」。</p>}
             {!builtin && <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -284,19 +355,59 @@ export default function RolesPage() {
               </div>
             </div>
 
-            <div>
+            {mode === "advanced" && <div>
               <Label htmlFor="role-base">基礎角色</Label>
               <select
                 id="role-base"
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={form.baseRole}
-                onChange={(e) => setForm((f) => ({ ...f, baseRole: e.target.value }))}
+                onChange={(e) => { setAutoBase(false); setForm((f) => ({ ...f, baseRole: e.target.value })); }}
               >
                 {baseRoles.map((key) => <option key={key} value={key}>{BASE_ROLE_HINT[key] || ROLE_LABELS[key] || key}</option>)}
               </select>
               <p className="mt-1 text-xs text-muted-foreground">基礎角色決定「最多能用到哪些功能」，下面的勾選只會再縮小範圍。灰色的功能表示這個基礎角色本來就不能用。</p>
-            </div>
+            </div>}
             </>}
+
+            {mode === "simple" && <div>
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <Label className="mr-auto">可以使用的模組 <span className="font-normal text-muted-foreground">（已開 {onModuleCount}／{modules.length} 個）</span></Label>
+                <Button type="button" variant="outline" size="sm" onClick={() => setMode("advanced")}>進階：逐項設定</Button>
+              </div>
+              <p className="mb-2 text-xs text-muted-foreground">打開＝這個模組裡的功能都能檢視、新增、修改、刪除；關掉＝看不到。要細到「只能看、不能改」，按「進階：逐項設定」。</p>
+              <div className="max-h-[50dvh] overflow-auto rounded-lg border" data-testid="role-module-list">
+                {modules.map((m, i) => {
+                  const { state, blocked, noneUsable } = moduleState(m);
+                  const disabled = Boolean(builtin) && noneUsable;
+                  const id = `role-module-${i}`;
+                  return [
+                    (i === 0 || modules[i - 1].group !== m.group) && (
+                      <div key={`g-${m.group}`} className={`bg-muted/60 px-3 py-1.5 text-xs font-semibold text-muted-foreground ${i > 0 ? "border-t" : ""}`}>{m.group}</div>
+                    ),
+                    <div key={m.key} className={`flex min-h-14 items-center gap-3 border-t px-3 py-2 ${disabled ? "opacity-50" : ""}`}>
+                      <label htmlFor={id} className={`min-w-0 flex-1 ${disabled ? "" : "cursor-pointer"}`}>
+                        <span className="block text-sm font-medium">{m.label}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{m.pages.map((p) => p.label).join("、")}</span>
+                        {disabled && <span className="block text-xs text-muted-foreground">這個角色不能用這個模組</span>}
+                        {!disabled && state !== "off" && blocked > 0 && <span className="block text-xs text-muted-foreground">其中 {blocked} 項這個角色用不到</span>}
+                      </label>
+                      <span className={`w-16 shrink-0 text-right text-xs ${state === "on" ? "font-medium text-primary" : state === "partial" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
+                        {state === "on" ? "可使用" : state === "partial" ? "部分可用" : "不可使用"}
+                      </span>
+                      <Switch id={id} checked={state === "on"} disabled={disabled} onCheckedChange={(on) => setModule(m, on)} aria-label={`${m.label}：可使用`} />
+                    </div>,
+                  ];
+                })}
+              </div>
+              {!builtin && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  基礎角色由系統依打開的模組自動決定，目前是「{ROLE_LABELS[form.baseRole] || form.baseRole}」{autoBase ? "" : "（你在進階裡手動選的）"}。
+                </p>
+              )}
+              {baseConflict && autoBase && (
+                <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">{baseConflict}</p>
+              )}
+            </div>}
 
             <fieldset className="space-y-3 rounded-lg border p-4">
               <legend className="px-1 text-sm font-semibold">電子發票操作權限</legend>
@@ -312,9 +423,10 @@ export default function RolesPage() {
                 </label>
               ))}
             </fieldset>
-            <div>
+            {mode === "advanced" && <div>
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <Label className="mr-auto">功能權限 <span className="font-normal text-muted-foreground">（已勾 {checkedCount}／{usablePages.length} 個功能）</span></Label>
+                <Button type="button" variant="outline" size="sm" onClick={() => setMode("simple")}>回到簡單模式</Button>
                 <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="搜尋功能" className="h-9 w-36" aria-label="搜尋功能" />
                 <Button type="button" variant="outline" size="sm" onClick={() => fill(usablePages, ["view"])}>全部只能檢視</Button>
                 <Button type="button" variant="outline" size="sm" onClick={() => fill(usablePages, ["view", "create", "edit", "delete"])}>全部勾選</Button>
@@ -374,7 +486,7 @@ export default function RolesPage() {
                   </table>
                 </div>
               </div>
-            </div>
+            </div>}
 
             {!builtin && <div>
               <Label className="flex items-center gap-1.5"><Users size={14} />套用到哪些帳號</Label>

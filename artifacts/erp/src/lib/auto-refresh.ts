@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
+import { isTrackedWrite, trackWrite } from "./write-activity";
 
 /**
  * 全域「資料已變更」自動刷新機制。
@@ -14,7 +15,9 @@ export const DATA_CHANGED_EVENT = "erp:data-changed";
 
 const MUTATION_METHODS = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 // 這些路徑的寫入不代表業務資料變更，不觸發全域刷新
-const IGNORED_PATTERNS = [/\/erp-api\/ai\//, /\/erp-api\/admin\/login/, /\/erp-api\/admin\/logout/, /\/erp-api\/auth\//];
+// 異常檢查、報表、搜尋、預覽雖然是 POST，但只是查詢，不能觸發刷新：
+// 銷貨單編輯視窗一打開就會做異常檢查，以前會讓明細頁重新載入、視窗被關掉再打開，變成一直跳（2026-12-02）
+const IGNORED_PATTERNS = [/\/erp-api\/ai\//, /\/erp-api\/admin\/login/, /\/erp-api\/admin\/logout/, /\/erp-api\/auth\//, /\/erp-api\/anomaly-check/, /\/erp-api\/reports\//, /\/erp-api\/bi\//, /\/erp-api\/global-search/, /\/preview(\?|$)/];
 
 let installed = false;
 let notifyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -34,7 +37,16 @@ export function installAutoRefresh(queryClient: QueryClient) {
   installed = true;
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await originalFetch(input, init);
+    let request = originalFetch(input, init);
+    try {
+      const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      // 頂端進度條、按鈕轉圈圈：讓使用者知道剛剛那一下有送出去、還在處理
+      if (isTrackedWrite(method, url)) request = trackWrite(request);
+    } catch {
+      // 追蹤失敗不影響原本的請求
+    }
+    const response = await request;
     try {
       const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
       if (MUTATION_METHODS.has(method) && response.ok) {

@@ -5,7 +5,8 @@ import { resolveAiProvider, temperatureParam } from "../lib/ai-provider";
 import { aiFetch } from "../lib/ai-client";
 
 const router: IRouter = Router();
-router.use("/ai", requireRole("owner", "admin", "accountant", "manager"));
+// 只管自己這幾個路徑：以前寫成 /ai 整段，會連帶擋掉別的 AI 功能（例如經理用的銀行配對、單據辨識）（2026-12-06）
+router.use("/ai/classify-complaint", requireRole("owner", "admin", "finance_admin", "accountant", "manager"));
 
 // 供應商與模型由環境設定決定（見 lib/ai-provider.ts）
 const { baseUrl: OPENAI_BASE, apiKey: OPENAI_KEY, model: AI_MODEL } = resolveAiProvider("small");

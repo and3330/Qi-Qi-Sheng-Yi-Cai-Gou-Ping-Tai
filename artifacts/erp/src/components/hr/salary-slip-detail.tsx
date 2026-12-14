@@ -82,6 +82,15 @@ ${content}
   // 薪資項目明細；舊薪資單沒有明細時只顯示一行「其他津貼」
   const earningLines = (slip.components || []).filter(c => c.kind === "earning");
   const deductionLines = (slip.components || []).filter(c => c.kind === "deduction");
+  // 勞基法補強後新增的欄位（舊薪資單這些都是 0 或沒有，畫面不會多出東西）
+  const x = slip as SalarySlip & {
+    bonus?: number; annualLeavePayout?: number; compTimePayout?: number;
+    supplementaryPremiumEmployee?: number; incomeTaxWithheld?: number;
+    occupationalInsuranceEmployer?: number; wageArrearsFundEmployer?: number; supplementaryPremiumEmployer?: number;
+    calcDetails?: { notes?: string[]; warnings?: string[] } | null;
+  };
+  const n = (v: number | undefined) => Number(v) || 0;
+  const calcNotes = x.calcDetails?.notes || [];
 
   return (
     <DocWindow
@@ -121,6 +130,9 @@ ${content}
           {earningLines.length > 0
             ? earningLines.map((line, i) => <Row key={`e${i}`} label={line.name} value={fmt(line.amount)} />)
             : slip.otherAllowances > 0 && <Row label="其他津貼" value={fmt(slip.otherAllowances)} />}
+          {n(x.bonus) > 0 && <Row label="獎金" value={fmt(n(x.bonus))} />}
+          {n(x.annualLeavePayout) > 0 && <Row label="特休未休折發工資" value={fmt(n(x.annualLeavePayout))} />}
+          {n(x.compTimePayout) > 0 && <Row label="補休未休折發工資" value={fmt(n(x.compTimePayout))} />}
           {slip.attendanceDeduction > 0 && <Row label="出勤扣款" value={`-${fmt(slip.attendanceDeduction)}`} negative />}
           <Row label="應發薪資" value={fmt(slip.grossSalary)} bold />
 
@@ -135,12 +147,24 @@ ${content}
             <Row label={`勞退自提（${slip.pensionEmployeeSelfRate}%）`} value={`-${fmt(slip.pensionEmployeeSelf)}`} negative />
           )}
           {deductionLines.map((line, i) => <Row key={`d${i}`} label={line.name} value={`-${fmt(line.amount)}`} negative />)}
+          {n(x.supplementaryPremiumEmployee) > 0 && <Row label="二代健保補充保費（獎金）" value={`-${fmt(n(x.supplementaryPremiumEmployee))}`} negative />}
+          {n(x.incomeTaxWithheld) > 0 && <Row label="薪資所得扣繳稅額" value={`-${fmt(n(x.incomeTaxWithheld))}`} negative />}
           <Row label="扣繳合計" value={`-${fmt(slip.totalDeductions)}`} bold negative />
 
           <SectionTitle>雇主負擔（不影響實發）</SectionTitle>
           <Row label="勞保費（雇主）" value={fmt(slip.laborInsuranceEmployer)} />
           <Row label="健保費（雇主）" value={fmt(slip.healthInsuranceEmployer)} />
           <Row label={`勞退提繳 6%（級距 ${fmt(slip.pensionBracket)}）`} value={fmt(slip.pensionEmployer)} />
+          {n(x.occupationalInsuranceEmployer) > 0 && <Row label="職災保險（雇主）" value={fmt(n(x.occupationalInsuranceEmployer))} />}
+          {n(x.wageArrearsFundEmployer) > 0 && <Row label="工資墊償基金（雇主）" value={fmt(n(x.wageArrearsFundEmployer))} />}
+          {n(x.supplementaryPremiumEmployer) > 0 && <Row label="二代健保補充保費（雇主）" value={fmt(n(x.supplementaryPremiumEmployer))} />}
+
+          {calcNotes.length > 0 && (
+            <>
+              <SectionTitle>計算說明</SectionTitle>
+              {calcNotes.map((t, i) => <div key={i} className="text-xs text-gray-500 py-0.5">{t}</div>)}
+            </>
+          )}
 
           {slip.note && (
             <>

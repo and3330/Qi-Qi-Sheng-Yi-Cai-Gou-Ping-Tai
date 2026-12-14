@@ -24,7 +24,7 @@ type Validated = { settings: Record<string, unknown>; secrets: Record<string, st
 /** 檢查格式；secrets 沒填的欄位沿用原本存的 */
 function validate(provider: Provider, body: any, previous: Record<string, string>): Validated {
   const secrets: Record<string, string> = { ...previous };
-  if (provider === "ecpay_invoice") {
+  if (provider === "ecpay_invoice" || provider === "ecpay_payment") {
     const merchantId = clean(body.merchantId, 20);
     const environment = body.environment === "stage" ? "stage" : "production";
     for (const key of ["hashKey", "hashIV"] as const) {
@@ -57,13 +57,14 @@ function validate(provider: Provider, body: any, previous: Record<string, string
 /** 給畫面看的狀態：有沒有設定、用的是自己的還是平台的、末四碼 */
 router.get("/settings/integrations", async (_req, res): Promise<void> => {
   const tenantId = currentTenantId();
-  const [ecpay, resend, icta] = await Promise.all([loadIntegration("ecpay_invoice"), loadIntegration("resend"), loadIntegration("icta_pro")]);
+  const [ecpay, ecpayPayment, resend, icta] = await Promise.all([loadIntegration("ecpay_invoice"), loadIntegration("ecpay_payment"), loadIntegration("resend"), loadIntegration("icta_pro")]);
   const view = (row: Awaited<ReturnType<typeof loadIntegration>>) => row && {
     configured: !!row.secretCipher, settings: row.settings, secretHint: row.secretHint, updatedBy: row.updatedBy, updatedAt: row.updatedAt,
   };
   res.json({
     canSave: hasMasterKey(),
     ecpay_invoice: { ...(view(ecpay) ?? { configured: false }), platformFallback: platformEcpayBelongsTo(tenantId) },
+    ecpay_payment: { ...(view(ecpayPayment) ?? { configured: false }), platformFallback: false },
     resend: { ...(view(resend) ?? { configured: false }), platformFallback: !!process.env.RESEND_API_KEY, platformFromEmail: PLATFORM_FROM_EMAIL },
     icta_pro: { ...(view(icta) ?? { configured: false }), platformFallback: false },
   });
@@ -77,7 +78,7 @@ router.put("/settings/integrations/:provider", async (req, res): Promise<void> =
     const previous = stored?.secretCipher ? openSecrets(stored.secretCipher) : {};
     const { settings, secrets, error } = validate(provider, req.body ?? {}, previous);
     if (error) { res.status(400).json({ error }); return; }
-    const hintSource = provider === "ecpay_invoice" ? secrets.hashKey : secrets.apiKey;
+    const hintSource = provider === "ecpay_invoice" || provider === "ecpay_payment" ? secrets.hashKey : secrets.apiKey;
     await tenantPool.query(
       `INSERT INTO tenant_integrations (provider, settings, secret_cipher, secret_hint, updated_by, updated_at)
        VALUES ($1, $2::jsonb, $3, $4, $5, now())

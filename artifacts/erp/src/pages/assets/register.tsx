@@ -1,3 +1,4 @@
+import { DepartmentFilterOptions } from "@/components/shared/dimension-filter-options";
 import { useState, useEffect, useCallback } from "react";
 import { selectableDepartments, departmentLabel } from "@/lib/select-options";
 import { useAutoReloadKey } from "@/lib/auto-refresh";
@@ -13,6 +14,7 @@ import { Plus, Eye, Trash2, Check, Search, Package, DollarSign, TrendingDown, Ar
 import { useBatchSelection } from "@/hooks/use-batch-selection";
 import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
+import { IctaRentalSyncButton, RentalBadge, RentalDetail } from "@/components/inventory/icta-rental-sync";
 
 import { LookupSelect } from "@/components/shared/lookup-select";
 import { CashAccountSelect } from "@/components/shared/ledger-account-select";
@@ -35,7 +37,7 @@ interface AssetDetail extends Asset {
 }
 interface Category { id: number; name: string; depreciationMethod: string; defaultUsefulLifeYears: number }
 interface Department { id: number; name: string; isActive?: boolean }
-interface Employee { id: number; fullName: string }
+interface Employee { id: number; fullName: string; status?: string }
 
 const statusMap: Record<string, string> = { Draft: "草稿", Submitted: "已確認", "In Use": "使用中", Scrapped: "已報廢", Sold: "已出售" };
 const statusColor = (s: string) => s === "In Use" ? "default" : s === "Scrapped" || s === "Sold" ? "destructive" : "secondary";
@@ -95,6 +97,7 @@ export default function AssetRegisterPage() {
   };
 
   const handleCreate = async () => {
+    if (!form.departmentId) { alert("請選擇部門"); return; }
     const payload = {
       ...form, categoryId: Number(form.categoryId), purchaseCost: Number(form.purchaseCost),
       usefulLifeYears: Number(form.usefulLifeYears), salvageValue: Number(form.salvageValue),
@@ -187,6 +190,7 @@ export default function AssetRegisterPage() {
 
   const handleEdit = async () => {
     if (!detailItem) return;
+    if (!editForm.departmentId) { alert("請選擇部門"); return; }
     const payload: Record<string, unknown> = {
       name: editForm.name, categoryId: Number(editForm.categoryId),
       departmentId: editForm.departmentId ? Number(editForm.departmentId) : null,
@@ -223,7 +227,9 @@ export default function AssetRegisterPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="資產登記冊" description="管理公司固定資產，追蹤資產價值與折舊" />
+      <PageHeader title="資產登記冊" description="管理公司固定資產，追蹤資產價值與折舊">
+        <IctaRentalSyncButton onDone={fetchAll} />
+      </PageHeader>
 
       {batch.count > 0 && (
         <BatchActionBar
@@ -233,7 +239,7 @@ export default function AssetRegisterPage() {
           ids={batch.ids}
           batchFields={[
             { key: "categoryId", label: "類別（放進同一類別）", type: "select", options: categories.map(c => ({ value: String(c.id), label: c.name })) },
-            { key: "assignedTo", label: "保管人", type: "select", options: [{ value: "__none__", label: "（不指定）" }, ...employees.map(e => ({ value: String(e.id), label: e.fullName }))] },
+            { key: "assignedTo", label: "保管人", type: "select", options: [{ value: "__none__", label: "（不指定）" }, ...employees.filter(e => !e.status || e.status === "Active").map(e => ({ value: String(e.id), label: e.fullName }))] },
             { key: "location", label: "存放位置", type: "text", clearable: true },
             { key: "warrantyExpiry", label: "保固到期日", type: "date", clearable: true },
             { key: "remarks", label: "備註", type: "text", clearable: true },
@@ -264,7 +270,7 @@ export default function AssetRegisterPage() {
         </LookupSelect>
         <LookupSelect className="border rounded-md px-3 py-2 text-sm" value={filterDepartment} onChange={e => setFilterDepartment(e.target.value)}>
           <option value="">所有部門</option>
-          {departments.map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
+          <DepartmentFilterOptions departments={departments} />
         </LookupSelect>
         <Button onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" />新增資產</Button>
         <DocWindow
@@ -302,7 +308,7 @@ export default function AssetRegisterPage() {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-sm font-medium">部門</label>
+                  <label className="text-sm font-medium">部門 *</label>
                   <select className="w-full border rounded-md px-3 py-2 text-sm" value={form.departmentId} onChange={e => setForm(p => ({ ...p, departmentId: e.target.value }))}>
                     <option value="">選擇部門</option>
                     {selectableDepartments(departments, form.departmentId).map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
@@ -312,7 +318,7 @@ export default function AssetRegisterPage() {
                   <label className="text-sm font-medium">指派給</label>
                   <LookupSelect className="w-full border rounded-md px-3 py-2 text-sm" value={form.assignedTo} onChange={e => setForm(p => ({ ...p, assignedTo: e.target.value }))}>
                     <option value="">選擇員工</option>
-                    {employees.map(e => <option key={e.id} value={e.id}>{e.fullName}</option>)}
+                    {employees.filter(e => !e.status || e.status === "Active" || String(e.id) === String(form.assignedTo)).map(e => <option key={e.id} value={e.id}>{e.fullName}</option>)}
                   </LookupSelect>
                 </div>
               </div>
@@ -364,7 +370,7 @@ export default function AssetRegisterPage() {
                   <tr key={a.id} className="border-b hover:bg-gray-50 cursor-pointer" onClick={() => viewDetail(a.id)} data-testid={`asset-row-${a.id}`}>
                     <td className="px-2" onClick={e => e.stopPropagation()}><CheckboxCell checked={batch.selectedIds.has(a.id)} onChange={() => batch.toggle(a.id)} /></td>
                     <td className="px-4 py-2 font-medium font-mono">{a.assetNumber}</td>
-                    <td className="px-4 py-2">{a.name}</td>
+                    <td className="px-4 py-2">{a.name}<RentalBadge info={(a as any).ictaRental} /></td>
                     <td className="px-4 py-2 text-gray-500">{a.categoryName}</td>
                     <td className="px-4 py-2 text-gray-500">{a.departmentName || "-"}</td>
                     <td className="px-4 py-2"><Badge variant={statusColor(a.status)}>{statusMap[a.status] || a.status}</Badge></td>
@@ -416,6 +422,7 @@ export default function AssetRegisterPage() {
       >
         {detailItem && (
           <>
+            <RentalDetail info={(detailItem as any).ictaRental} />
             <DocFields items={[
               ["名稱", detailItem.name],
               ["類別", detailItem.categoryName],
@@ -443,7 +450,7 @@ export default function AssetRegisterPage() {
                     { header: "折舊額", align: "right", cell: (e: AssetDetail["depreciationEntries"][number]) => `$${e.depreciationAmount.toLocaleString()}` },
                     { header: "累計折舊", align: "right", cell: (e: AssetDetail["depreciationEntries"][number]) => `$${e.accumulatedAmount.toLocaleString()}` },
                     { header: "帳面價值", align: "right", cell: (e: AssetDetail["depreciationEntries"][number]) => `$${e.bookValue.toLocaleString()}` },
-                    { header: "日記帳", cell: (e: AssetDetail["depreciationEntries"][number]) => e.journalEntryId ? <Badge variant="secondary">JE#{e.journalEntryId}</Badge> : "-" },
+                    { header: "分錄", cell: (e: AssetDetail["depreciationEntries"][number]) => e.journalEntryId ? <Badge variant="secondary">JE#{e.journalEntryId}</Badge> : "-" },
                   ]}
                   rows={detailItem.depreciationEntries}
                 />
@@ -531,9 +538,9 @@ export default function AssetRegisterPage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="text-sm font-medium">部門</label>
+                <label className="text-sm font-medium">部門 *</label>
                 <select className="w-full border rounded-md px-3 py-2 text-sm" value={editForm.departmentId} onChange={e => setEditForm(p => ({ ...p, departmentId: e.target.value }))}>
-                  <option value="">無</option>
+                  <option value="">請選擇</option>
                   {selectableDepartments(departments, editForm.departmentId).map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
                 </select>
               </div>
@@ -541,7 +548,7 @@ export default function AssetRegisterPage() {
                 <label className="text-sm font-medium">指派給</label>
                 <LookupSelect className="w-full border rounded-md px-3 py-2 text-sm" value={editForm.assignedTo} onChange={e => setEditForm(p => ({ ...p, assignedTo: e.target.value }))}>
                   <option value="">無</option>
-                  {employees.map(e => <option key={e.id} value={e.id}>{e.fullName}</option>)}
+                  {employees.filter(e => !e.status || e.status === "Active" || String(e.id) === String(editForm.assignedTo)).map(e => <option key={e.id} value={e.id}>{e.fullName}{e.status && e.status !== "Active" ? "（已離職）" : ""}</option>)}
                 </LookupSelect>
               </div>
             </div>

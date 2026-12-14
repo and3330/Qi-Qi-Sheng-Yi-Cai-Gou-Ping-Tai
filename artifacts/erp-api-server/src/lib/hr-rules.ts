@@ -141,18 +141,21 @@ export interface LeaveTypeRule {
   calendarDays?: boolean;
   /** 這個假別的天數要併入另一個假別的年度上限計算 */
   countsInto?: string;
+  /** 可以用小時請（1 小時 = 1/8 天） */
+  hourly?: boolean;
   note: string;
 }
 
 export const LEAVE_TYPES: LeaveTypeRule[] = [
-  { code: "Annual Leave", label: "特休", pay: "full", yearlyLimit: null, note: "依年資發放，工資照給；期滿或離職沒休完要折發工資" },
-  { code: "Casual Leave", label: "事假", pay: "none", yearlyLimit: 14, note: "一年 14 天，不給工資" },
-  { code: "Sick Leave", label: "病假", pay: "half", yearlyLimit: 30, note: "未住院一年 30 天，工資折半" },
-  { code: "Hospitalized Sick Leave", label: "住院病假", pay: "half", yearlyLimit: null, note: "住院兩年內合計一年；全年 30 天內工資折半" },
-  { code: "Menstrual Leave", label: "生理假", pay: "half", yearlyLimit: null, monthlyLimit: 1, note: "每月 1 天，工資折半；全年 3 天內不併入病假" },
-  { code: "Family Care Leave", label: "家庭照顧假", pay: "none", yearlyLimit: 7, countsInto: "Casual Leave", note: "一年 7 天，併入事假計算，不給工資" },
+  { code: "Annual Leave", label: "特休", pay: "full", yearlyLimit: null, hourly: true, note: "依年資發放，工資照給；期滿或離職沒休完要折發工資" },
+  { code: "Comp Leave", label: "補休", pay: "full", yearlyLimit: null, hourly: true, note: "加班換來的補休，以小時計，工資照給；到期或離職沒休完要折發加班費" },
+  { code: "Casual Leave", label: "事假", pay: "none", yearlyLimit: 14, hourly: true, note: "一年 14 天，不給工資" },
+  { code: "Sick Leave", label: "病假", pay: "half", yearlyLimit: 30, hourly: true, note: "未住院一年 30 天；病假（含住院）全年 30 天內工資折半，超過的不給工資" },
+  { code: "Hospitalized Sick Leave", label: "住院病假", pay: "half", yearlyLimit: null, note: "住院兩年內合計一年，和未住院病假兩年內合計也不超過一年；全年 30 天內工資折半" },
+  { code: "Menstrual Leave", label: "生理假", pay: "half", yearlyLimit: null, monthlyLimit: 1, hourly: true, note: "每月 1 天，工資折半；全年 3 天內不併入病假" },
+  { code: "Family Care Leave", label: "家庭照顧假", pay: "none", yearlyLimit: 7, countsInto: "Casual Leave", hourly: true, note: "一年 7 天，併入事假計算，不給工資" },
   { code: "Marriage Leave", label: "婚假", pay: "full", yearlyLimit: 8, note: "8 天，工資照給" },
-  { code: "Bereavement Leave", label: "喪假", pay: "full", yearlyLimit: null, note: "依親等 3、6 或 8 天，工資照給" },
+  { code: "Bereavement Leave", label: "喪假", pay: "full", yearlyLimit: null, note: "依親屬關係 8、6 或 3 天，工資照給；可在百日內分次請" },
   { code: "Maternity Leave", label: "產假", pay: "full", yearlyLimit: null, calendarDays: true, note: "分娩前後 8 週（含假日）；到職滿 6 個月工資照給，未滿折半" },
   { code: "Prenatal Checkup Leave", label: "產檢假", pay: "full", yearlyLimit: 7, note: "7 天，工資照給" },
   { code: "Paternity Leave", label: "陪產檢及陪產假", pay: "full", yearlyLimit: 7, note: "7 天，工資照給" },
@@ -173,17 +176,31 @@ export function leaveDeductionFactor(code: string): number {
 
 export type DayPart = "full" | "am" | "pm";
 
-/** 一張假單算幾天。半天假只能請單日。回傳 0 代表期間內沒有工作日。 */
-export function countLeaveDays(input: { leaveType: string; fromDate: string; toDate: string; dayPart?: DayPart; holidays?: ReadonlySet<string> }): number {
+/** 一天的工時（小時）：以小時請假時用來換算天數 */
+export const LEAVE_HOURS_PER_DAY = 8;
+
+/** 以小時請假的時數檢查：只能請單一天、1 到 8 的整數小時、而且這個假別可以用小時請 */
+export function leaveHoursProblem(input: { leaveType: string; fromDate: string; toDate: string; hours: unknown }): string | null {
+  const rule = leaveTypeRule(input.leaveType);
+  if (!rule?.hourly) return `${rule?.label || "這個假別"}不能用小時請`;
+  if (input.fromDate !== input.toDate) return "以小時請假只能請單一天";
+  const hours = Number(input.hours);
+  if (!Number.isInteger(hours) || hours < 1 || hours > LEAVE_HOURS_PER_DAY) return `請假時數請填 1 到 ${LEAVE_HOURS_PER_DAY} 的整數小時`;
+  return null;
+}
+
+/** 一張假單算幾天。半天假、以小時請的假只能請單日。回傳 0 代表期間內沒有工作日。 */
+export function countLeaveDays(input: { leaveType: string; fromDate: string; toDate: string; dayPart?: DayPart; hours?: number | null; holidays?: ReadonlySet<string> }): number {
   const rule = leaveTypeRule(input.leaveType);
   if (rule?.calendarDays) return eachDate(input.fromDate, input.toDate).length;
   const days = workingDates(input.fromDate, input.toDate, input.holidays).length;
   if (days === 0) return 0;
+  if (input.hours != null && input.fromDate === input.toDate) return input.hours / LEAVE_HOURS_PER_DAY;
   if (input.dayPart && input.dayPart !== "full") return input.fromDate === input.toDate ? 0.5 : days;
   return days;
 }
 
-interface LeaveLike { leaveType: string; fromDate: string; toDate: string; totalDays: number | string; status?: string }
+interface LeaveLike { leaveType: string; fromDate: string; toDate: string; totalDays: number | string; status?: string; relation?: string | null }
 
 /** 一張假單落在指定期間內的天數（跨月的假單只算在期間內的那幾天） */
 export function leaveDaysWithin(leave: LeaveLike, from: string, to: string, holidays: ReadonlySet<string> = new Set()): number {
@@ -238,6 +255,70 @@ export function leaveLimitProblem(input: {
   return null;
 }
 
+// ---------- 喪假（勞工請假規則第 3 條）----------
+
+export interface BereavementRelation { code: string; label: string; days: number }
+
+export const BEREAVEMENT_RELATIONS: BereavementRelation[] = [
+  { code: "parent", label: "父母、養父母、繼父母", days: 8 },
+  { code: "spouse", label: "配偶", days: 8 },
+  { code: "grandparent", label: "祖父母", days: 6 },
+  { code: "child", label: "子女", days: 6 },
+  { code: "spouse_parent", label: "配偶的父母、養父母或繼父母", days: 6 },
+  { code: "great_grandparent", label: "曾祖父母", days: 3 },
+  { code: "sibling", label: "兄弟姊妹", days: 3 },
+  { code: "spouse_grandparent", label: "配偶的祖父母", days: 3 },
+];
+
+export const BEREAVEMENT_LEAVE = "Bereavement Leave";
+
+/** 喪假：要選親屬關係；同一種關係 100 天內合計不能超過法定天數。沒問題回傳 null。 */
+export function bereavementProblem(input: { relation: unknown; fromDate: string; requestedDays: number; existing: LeaveLike[] }): string | null {
+  const relation = BEREAVEMENT_RELATIONS.find(r => r.code === input.relation);
+  if (!relation) return "喪假請選擇親屬關係";
+  const windowStart = addDays(input.fromDate, -100);
+  const windowEnd = addDays(input.fromDate, 100);
+  const used = input.existing
+    .filter(l => l.leaveType === BEREAVEMENT_LEAVE && l.relation === relation.code && l.fromDate >= windowStart && l.fromDate <= windowEnd)
+    .reduce((sum, l) => sum + (Number(l.totalDays) || 0), 0);
+  if (used + input.requestedDays > relation.days) {
+    return `${relation.label}的喪假最多 ${relation.days} 天，已請 ${used} 天，剩 ${Math.max(0, relation.days - used)} 天`;
+  }
+  return null;
+}
+
+// ---------- 病假（勞工請假規則第 4 條）----------
+
+export const SICK_LEAVE_TYPES = ["Sick Leave", "Hospitalized Sick Leave"];
+/** 病假全年 30 天內工資折半，超過的部分不給工資 */
+export const SICK_HALF_PAY_DAYS = 30;
+/** 住院病假、以及住院加未住院合計，兩年內不得超過一年 */
+export const SICK_TWO_YEAR_LIMIT_DAYS = 365;
+
+/**
+ * 病假的兩年上限：住院病假兩年內合計不超過一年；未住院與住院兩年內合計也不超過一年。
+ * existing 要包含這位員工最近兩年已核准或待審的病假。沒問題回傳 null。
+ * （未住院一年 30 天的上限由 leaveLimitProblem 檢查。）
+ */
+export function sickLeaveCapProblem(input: { leaveType: string; fromDate: string; requestedDays: number; existing: LeaveLike[] }): string | null {
+  if (!SICK_LEAVE_TYPES.includes(input.leaveType)) return null;
+  const windowStart = addDays(addMonths(input.fromDate, -24), 1);
+  const inWindow = input.existing.filter(l => l.toDate >= windowStart);
+  const sum = (codes: string[]) => inWindow.filter(l => codes.includes(l.leaveType))
+    .reduce((total, l) => total + leaveDaysWithin(l, windowStart, "9999-12-31"), 0);
+  if (input.leaveType === "Hospitalized Sick Leave") {
+    const hospitalized = sum(["Hospitalized Sick Leave"]);
+    if (hospitalized + input.requestedDays > SICK_TWO_YEAR_LIMIT_DAYS) {
+      return `住院病假兩年內合計最多 ${SICK_TWO_YEAR_LIMIT_DAYS} 天，已請 ${hospitalized} 天`;
+    }
+  }
+  const all = sum(SICK_LEAVE_TYPES);
+  if (all + input.requestedDays > SICK_TWO_YEAR_LIMIT_DAYS) {
+    return `病假（未住院加住院）兩年內合計最多 ${SICK_TWO_YEAR_LIMIT_DAYS} 天，已請 ${all} 天`;
+  }
+  return null;
+}
+
 // ---------- 月出勤彙總 ----------
 
 interface AttendanceLike {
@@ -268,6 +349,8 @@ export function summarizeMonth(input: {
   holidays?: ReadonlySet<string>;
   records: (AttendanceLike & { checkIn?: string | null; checkOut?: string | null })[];
   approvedLeaves: LeaveLike[];
+  /** 今年這個月以前已經請掉的病假天數（含住院）；用來判斷 30 天折半的額度還剩多少。沒給就當 0 */
+  sickDaysBeforeMonth?: number;
 }): MonthSummary {
   const holidays = input.holidays ?? new Set<string>();
   const mm = String(input.month).padStart(2, "0");
@@ -291,12 +374,22 @@ export function summarizeMonth(input: {
   const explicitAbsent = records.filter(r => r.status.toLowerCase() === "absent").map(r => r.date);
   const missing = expected.filter(d => d < input.today && !attendanceDates.has(d) && !leaveDates.has(d));
   const round1 = (n: number) => Math.round(n * 10) / 10;
+  // 以小時請假是 0.125 天的倍數，請假天數保留到小數 3 位
+  const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
   let leaveDays = 0, unpaidLeaveDays = 0;
-  for (const leave of input.approvedLeaves) {
+  let sickUsed = Math.max(0, input.sickDaysBeforeMonth ?? 0);
+  for (const leave of [...input.approvedLeaves].sort((a, b) => a.fromDate.localeCompare(b.fromDate))) {
     const days = leaveDaysWithin(leave, monthStart, monthEnd, holidays);
     leaveDays += days;
-    unpaidLeaveDays += days * leaveDeductionFactor(leave.leaveType);
+    if (SICK_LEAVE_TYPES.includes(leave.leaveType)) {
+      // 病假：全年 30 天內折半，超過的部分不給工資
+      const half = Math.min(days, Math.max(0, SICK_HALF_PAY_DAYS - sickUsed));
+      unpaidLeaveDays += half * 0.5 + (days - half);
+      sickUsed += days;
+    } else {
+      unpaidLeaveDays += days * leaveDeductionFactor(leave.leaveType);
+    }
   }
   leaveDays += records.filter(r => r.status.toLowerCase() === "on leave" &&
     !input.approvedLeaves.some(l => l.fromDate <= r.date && l.toDate >= r.date)).length;
@@ -308,11 +401,11 @@ export function summarizeMonth(input: {
     earlyLeaveCount: records.filter(r => r.earlyLeaveMinutes > 0).length,
     totalWorkingHours: round1(records.reduce((sum, r) => sum + Number(r.workingHours || 0), 0)),
     totalOvertimeHours: round1(records.reduce((sum, r) => sum + Number(r.overtimeHours || 0), 0)),
-    leaveDays: round1(leaveDays),
+    leaveDays: round3(leaveDays),
     absentDays: new Set([...explicitAbsent, ...missing]).size,
     workingDays: expected.length,
     missingCheckoutDays: records.filter(r => r.checkIn && !r.checkOut && r.date < input.today).length,
-    unpaidLeaveDays: round1(unpaidLeaveDays),
+    unpaidLeaveDays: round3(unpaidLeaveDays),
   };
 }
 
@@ -376,11 +469,12 @@ export function computeCheckout(shift: ShiftLike, checkIn: string, checkOut: str
   }
   worked = Math.max(0, worked);
   const workingHours = Math.round((worked / 60) * 100) / 100;
-  const overtimeRaw = workingHours - Number(shift.workingHours);
+  // 加班照實際分鐘數計（不可以對員工不利地捨去）；存成小時到小數 2 位，換回分鐘時四捨五入即為原分鐘數
+  const overtimeMinutes = Math.max(0, worked - Math.round(Number(shift.workingHours) * 60));
   return {
     workingHours,
-    // 加班以半小時為單位，不足半小時不計
-    overtimeHours: overtimeRaw > 0 ? Math.floor(overtimeRaw * 2) / 2 : 0,
+    overtimeMinutes,
+    overtimeHours: Math.round((overtimeMinutes / 60) * 100) / 100,
     earlyLeaveMinutes: Math.max(0, timeline.end - outMinute),
   };
 }

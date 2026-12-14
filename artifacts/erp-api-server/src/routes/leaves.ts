@@ -4,8 +4,12 @@ import { db, leavesTable, employeesTable, activitiesTable, notificationsTable, a
 import { createApprovalRequest } from "../utils/approval-helper";
 import { requireAuth, requireRole, sessionEmployeeScope } from "../middleware/require-auth";
 import { ListLeavesQueryParams, CreateLeaveBody, ApproveLeaveParams, ApproveLeaveBody } from "@workspace/erp-api-zod";
-import { LEAVE_TYPES, countLeaveDays, isDateString, leaveLimitProblem, leaveTypeRule, taipeiToday, type DayPart } from "../lib/hr-rules";
-import { ANNUAL_LEAVE, annualBalanceFor, annualOverview, ensureAnnualGrants, leavesOfYear, loadHolidays } from "../lib/hr-data";
+import {
+  BEREAVEMENT_LEAVE, BEREAVEMENT_RELATIONS, LEAVE_HOURS_PER_DAY, LEAVE_TYPES, addDays, addMonths, bereavementProblem, countLeaveDays, isDateString,
+  leaveHoursProblem, leaveLimitProblem, leaveTypeRule, sickLeaveCapProblem, taipeiToday, type DayPart,
+} from "../lib/hr-rules";
+import { ANNUAL_LEAVE, COMP_LEAVE, annualBalanceFor, annualOverview, computeCompBalance, ensureAnnualGrants, leavesOfYear, leavesSince, loadCompTime, loadHolidays } from "../lib/hr-data";
+import { compTimeAvailable } from "../lib/payroll-rules";
 import { machineOnly } from "../lib/api-key-user";
 
 const router: IRouter = Router();
@@ -34,6 +38,11 @@ router.get("/leaves/types", (_req, res): void => {
   res.json(LEAVE_TYPES);
 });
 
+// 喪假的親屬關係與可請天數（勞工請假規則第 3 條）
+router.get("/leaves/bereavement-relations", (_req, res): void => {
+  res.json(BEREAVEMENT_RELATIONS);
+});
+
 // ---- 個人假勤餘額：特休餘額 + 今年各假別已請天數 ----
 router.get("/leaves/balance", async (req, res): Promise<void> => {
   const scope = sessionEmployeeScope(req);
@@ -54,19 +63,22 @@ router.get("/leaves/balance", async (req, res): Promise<void> => {
   const result = await annualBalanceFor(employeeId, today);
   if (!result) { res.status(404).json({ error: "找不到員工" }); return; }
   const year = today.slice(0, 4);
-  const [yearLeaves, holidays] = await Promise.all([
+  const [yearLeaves, holidays, compTime] = await Promise.all([
     leavesOfYear(employeeId, year),
     loadHolidays(`${year}-01-01`, `${year}-12-31`),
+    loadCompTime(employeeId),
   ]);
-  const usage = LEAVE_TYPES.filter(t => t.code !== ANNUAL_LEAVE).map(t => {
+  const usage = LEAVE_TYPES.filter(t => t.code !== ANNUAL_LEAVE && t.code !== COMP_LEAVE).map(t => {
     const mine = yearLeaves.filter(l => l.leaveType === t.code);
-    const sum = (status: string) => Math.round(mine.filter(l => l.status === status).reduce((s, l) => s + Number(l.totalDays), 0) * 10) / 10;
+    const sum = (status: string) => Math.round(mine.filter(l => l.status === status).reduce((s, l) => s + Number(l.totalDays), 0) * 1000) / 1000;
     return { code: t.code, label: t.label, yearlyLimit: t.yearlyLimit, used: sum("Approved"), pending: sum("Pending") };
   }).filter(u => u.used > 0 || u.pending > 0 || u.yearlyLimit !== null);
   void holidays;
   res.json({
     employeeId, employeeName: employeeName(result.employee), dateOfJoining: result.employee.dateOfJoining,
     year: Number(year), annual: result.balance, usage,
+    // 補休餘額（小時）：加班換來的、還沒到期也還沒休掉的
+    compTime: computeCompBalance(compTime.entries, compTime.uses, today),
   });
 });
 
@@ -157,6 +169,9 @@ router.get("/leaves", async (req, res): Promise<void> => {
       fromDate: leavesTable.fromDate,
       toDate: leavesTable.toDate,
       totalDays: leavesTable.totalDays,
+      totalHours: leavesTable.totalHours,
+      relation: leavesTable.relation,
+      overrideReason: leavesTable.overrideReason,
       reason: leavesTable.reason,
       status: leavesTable.status,
       createdAt: leavesTable.createdAt,
@@ -166,7 +181,7 @@ router.get("/leaves", async (req, res): Promise<void> => {
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(leavesTable.createdAt));
 
-  res.json(records.map(r => ({ ...r, totalDays: Number(r.totalDays) })));
+  res.json(records.map(r => ({ ...r, totalDays: Number(r.totalDays), totalHours: r.totalHours != null ? Number(r.totalHours) : null })));
 });
 
 router.post("/leaves", async (req, res): Promise<void> => {
@@ -190,6 +205,16 @@ router.post("/leaves", async (req, res): Promise<void> => {
   const dayPart: DayPart = ["am", "pm"].includes(req.body?.dayPart) ? req.body.dayPart : "full";
   if (dayPart !== "full" && fromDate !== toDate) { res.status(400).json({ error: "半天假只能請單一天" }); return; }
   if (dayPart !== "full" && rule.calendarDays) { res.status(400).json({ error: `${rule.label}不能請半天` }); return; }
+  // 以小時請假（事假、病假、特休、補休、家庭照顧假、生理假）：1 小時 = 1/8 天
+  const rawHours = req.body?.hours;
+  const hours: number | null = rawHours === undefined || rawHours === null || rawHours === "" ? null : Number(rawHours);
+  if (hours !== null) {
+    if (dayPart !== "full") { res.status(400).json({ error: "半天假和以小時請假只能選一種" }); return; }
+    const hoursProblem = leaveHoursProblem({ leaveType, fromDate, toDate, hours });
+    if (hoursProblem) { res.status(400).json({ error: hoursProblem }); return; }
+  }
+  const relation = typeof req.body?.relation === "string" ? req.body.relation : null;
+  const overrideReason = typeof req.body?.overrideReason === "string" ? req.body.overrideReason.trim().slice(0, 300) : "";
 
   const [emp] = await db.select().from(employeesTable).where(eq(employeesTable.id, employeeId));
   if (!emp) { res.status(404).json({ error: "找不到員工" }); return; }
@@ -197,7 +222,7 @@ router.post("/leaves", async (req, res): Promise<void> => {
   if (fromDate < emp.dateOfJoining) { res.status(400).json({ error: "請假日期不可早於到職日" }); return; }
 
   const holidays = await loadHolidays(fromDate, toDate);
-  const totalDays = countLeaveDays({ leaveType, fromDate, toDate, dayPart, holidays });
+  const totalDays = countLeaveDays({ leaveType, fromDate, toDate, dayPart, hours, holidays });
   if (totalDays <= 0) { res.status(400).json({ error: "這段期間都是假日，不需要請假" }); return; }
 
   // 同一位員工的假不能重疊（兩張半天假排在同一天除外）
@@ -213,6 +238,8 @@ router.post("/leaves", async (req, res): Promise<void> => {
     res.status(409).json({ error: `這段期間已經有假單（${hit.fromDate} ~ ${hit.toDate}），請勿重複申請` }); return;
   }
 
+  /** 人資放寬法定上限時，被放寬的是哪一條 */
+  let overridden: string | null = null;
   if (leaveType === ANNUAL_LEAVE) {
     const today = taipeiToday();
     const result = await annualBalanceFor(employeeId, today);
@@ -224,25 +251,52 @@ router.post("/leaves", async (req, res): Promise<void> => {
     if (totalDays > balance.remaining) {
       res.status(400).json({ error: `特休剩 ${balance.remaining} 天，不夠請 ${totalDays} 天` }); return;
     }
-  } else if (!isHr) {
-    // 法定上限：員工自己申請時擋下來；人資代為建立時可以放寬（公司優於法令）
-    const problem = leaveLimitProblem({
-      leaveType, fromDate, requestedDays: totalDays,
-      existing: await leavesOfYear(employeeId, fromDate.slice(0, 4)),
-    });
-    if (problem) { res.status(400).json({ error: problem }); return; }
+  } else if (leaveType === COMP_LEAVE) {
+    // 補休：只能請加班換來、還沒到期的時數
+    const { entries, uses } = await loadCompTime(employeeId);
+    const available = compTimeAvailable(entries, uses, fromDate);
+    const requested = Math.round(totalDays * LEAVE_HOURS_PER_DAY * 60);
+    if (requested > available) {
+      const h = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
+      res.status(400).json({ error: `${fromDate} 可用的補休剩 ${h(available)} 小時，不夠請 ${h(requested)} 小時` }); return;
+    }
+  } else {
+    // 喪假一定要選親屬關係（決定可請 8、6 或 3 天），這個不能略過
+    if (leaveType === BEREAVEMENT_LEAVE && !BEREAVEMENT_RELATIONS.some(r => r.code === relation)) {
+      res.status(400).json({ error: "喪假請選擇親屬關係" }); return;
+    }
+    // 法定上限：員工自己申請和人資代為建立都檢查同一套；人資要放寬（公司優於法令）必須填原因
+    const [yearLeaves, recentLeaves] = await Promise.all([
+      leavesOfYear(employeeId, fromDate.slice(0, 4)),
+      leavesSince(employeeId, addDays(addMonths(fromDate, -24), 1)),
+    ]);
+    const problem = leaveLimitProblem({ leaveType, fromDate, requestedDays: totalDays, existing: yearLeaves })
+      ?? sickLeaveCapProblem({ leaveType, fromDate, requestedDays: totalDays, existing: recentLeaves })
+      ?? (leaveType === BEREAVEMENT_LEAVE ? bereavementProblem({ relation, fromDate, requestedDays: totalDays, existing: recentLeaves }) : null);
+    if (problem && !(isHr && overrideReason)) {
+      res.status(400).json({
+        error: isHr ? `${problem}。如果公司同意放寬，請填寫放寬原因後再送出` : problem,
+        canOverride: isHr,
+      });
+      return;
+    }
+    if (problem) overridden = problem;
   }
 
   const partLabel = dayPart === "am" ? "【上午】" : dayPart === "pm" ? "【下午】" : "";
   const reason = `${partLabel}${(parsed.data.reason || "").trim()}` || null;
   const [record] = await db.insert(leavesTable).values({
     employeeId, leaveType, fromDate, toDate, reason, totalDays: String(totalDays),
+    totalHours: hours !== null ? String(hours) : null,
+    relation: leaveType === BEREAVEMENT_LEAVE ? relation : null,
+    overrideReason: overridden ? `${overrideReason}（原限制：${overridden}；經手人 ${req.session?.user?.username || "api"}）` : null,
   }).returning();
 
   const empName = employeeName(emp);
+  const amountText = hours !== null ? `${hours} 小時` : `${totalDays} 天`;
   await db.insert(activitiesTable).values({
     type: "create", title: "請假申請", module: "HR",
-    description: `${empName} 申請${rule.label} ${totalDays} 天（${fromDate} ~ ${toDate}）`,
+    description: `${empName} 申請${rule.label} ${amountText}（${fromDate} ~ ${toDate}）${overridden ? `；人資放寬上限：${overrideReason}` : ""}`,
   });
   await createApprovalRequest({
     module: "HR",
@@ -254,11 +308,11 @@ router.post("/leaves", async (req, res): Promise<void> => {
   });
   await db.insert(notificationsTable).values({
     title: "新請假申請",
-    message: `${empName} 申請${rule.label} ${totalDays} 天（${fromDate} ~ ${toDate}）`,
+    message: `${empName} 申請${rule.label} ${amountText}（${fromDate} ~ ${toDate}）`,
     type: "approval", module: "HR", documentType: "Leave", documentId: record.id,
   });
 
-  res.status(201).json({ ...record, employeeName: empName, totalDays });
+  res.status(201).json({ ...record, employeeName: empName, totalDays, totalHours: hours });
 });
 
 /** 假單有結果後，把還在跑的審批請求一起收掉 */
@@ -295,6 +349,16 @@ router.patch("/leaves/:id/approve", requireRole(...APPROVER_ROLES), async (req, 
     const result = await annualBalanceFor(existing.employeeId, taipeiToday(), existing.id);
     if (result && Number(existing.totalDays) > result.balance.remaining) {
       res.status(400).json({ error: `特休剩 ${result.balance.remaining} 天，不夠核准這張 ${Number(existing.totalDays)} 天的假單` }); return;
+    }
+  }
+
+  // 核准補休前也再確認一次時數（可能有幾筆已經到期折發工資）
+  if (status === "Approved" && existing.leaveType === COMP_LEAVE) {
+    const { entries, uses } = await loadCompTime(existing.employeeId, existing.id);
+    const requested = Math.round((existing.totalHours != null ? Number(existing.totalHours) : Number(existing.totalDays) * LEAVE_HOURS_PER_DAY) * 60);
+    const available = compTimeAvailable(entries, uses, existing.fromDate);
+    if (requested > available) {
+      res.status(400).json({ error: `補休剩 ${Math.round((available / 60) * 100) / 100} 小時，不夠核准這張 ${Math.round((requested / 60) * 100) / 100} 小時的假單` }); return;
     }
   }
 

@@ -30,7 +30,7 @@ const FIELD_LABELS: Record<string, string> = {
   entryDate: "日期", description: "說明", projectId: "專案", departmentId: "部門", lockDate: "關帳日",
   accountId: "科目", debit: "借方", credit: "貸方", party: "對象", lines: "明細",
   remarks: "備註", note: "備註", status: "狀態", reason: "原因", amount: "金額", dueDate: "到期日", items: "品項",
-  customerId: "客戶", supplierId: "供應商", orderDate: "單據日期", invoiceDate: "發票日期", deliveryDate: "交期",
+  customerId: "客戶", supplierId: "供應商", employeeId: "員工", teacherId: "老師", orderDate: "單據日期", invoiceDate: "發票日期", deliveryDate: "交期",
   label: "標題", paymentMethod: "付款方式", bankAccount: "銀行帳號", invoiceTitle: "發票抬頭", invoiceTaxId: "統一編號",
   location: "存放地點", currentValue: "目前價值", newValue: "新價值", name: "名稱", custodian: "保管人",
 };

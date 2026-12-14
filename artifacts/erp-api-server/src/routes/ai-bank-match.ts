@@ -6,7 +6,7 @@ import { resolveAiProvider, temperatureParam } from "../lib/ai-provider";
 import { aiFetch } from "../lib/ai-client";
 
 const router: IRouter = Router();
-router.use("/ai/bank-match", requireRole("owner", "admin", "accountant", "manager"));
+router.use("/ai/bank-match", requireRole("owner", "admin", "finance_admin", "accountant", "manager"));
 
 // 供應商與模型由環境設定決定（見 lib/ai-provider.ts）
 const { baseUrl: OPENAI_BASE, apiKey: OPENAI_KEY, model: AI_MODEL } = resolveAiProvider("small");

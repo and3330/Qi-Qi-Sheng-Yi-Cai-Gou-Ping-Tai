@@ -200,10 +200,10 @@ router.post("/delivery-notes", async (req, res): Promise<void> => {
 
   if (salesOrderId) {
     const [so] = await db.select().from(salesOrdersTable).where(eq(salesOrdersTable.id, salesOrderId));
-    if (!so) { res.status(400).json({ error: "銷售訂單不存在" }); return; }
+    if (!so) { res.status(400).json({ error: "銷貨單不存在" }); return; }
     // 舊系統搬來的歷史單：貨早就出了，再建出貨單會重複扣庫存
     if (so.orderSource === "ecount") { res.status(400).json({ error: "這是從舊系統（Ecount）搬過來的歷史單據，不能再建立出貨單" }); return; }
-    if (so.customerId !== customerId) { res.status(400).json({ error: "客戶與銷售訂單不符" }); return; }
+    if (so.customerId !== customerId) { res.status(400).json({ error: "客戶與銷貨單不符" }); return; }
   }
 
   const orderItems: DNItem[] = [];
@@ -228,8 +228,8 @@ router.post("/delivery-notes", async (req, res): Promise<void> => {
       if (salesOrderId) {
         const [order] = await tx.select({ customerId: salesOrdersTable.customerId, status: salesOrdersTable.status, items: salesOrdersTable.items })
           .from(salesOrdersTable).where(eq(salesOrdersTable.id, salesOrderId)).for("update");
-        if (!order) throw new Error("銷售訂單不存在");
-        if (order.customerId !== customerId) throw new Error("客戶與銷售訂單不符");
+        if (!order) throw new Error("銷貨單不存在");
+        if (order.customerId !== customerId) throw new Error("客戶與銷貨單不符");
         if (order.status === "Completed" || order.status === "Cancelled") throw new Error(`訂單狀態為「${order.status}」，無法建立出貨單`);
         const active = await tx.select({ items: deliveryNotesTable.items }).from(deliveryNotesTable)
           .where(and(eq(deliveryNotesTable.salesOrderId, salesOrderId), sql`${deliveryNotesTable.status} IN ('Draft','Submitted','Completed')`));
@@ -281,7 +281,7 @@ router.get("/delivery-notes/order-remaining/:orderId", async (req, res): Promise
   const orderId = Number(req.params.orderId);
   if (!Number.isInteger(orderId) || orderId <= 0) { res.status(400).json({ error: "銷貨單編號格式不正確" }); return; }
   const [order] = await db.select().from(salesOrdersTable).where(eq(salesOrdersTable.id, orderId));
-  if (!order) { res.status(404).json({ error: "銷售訂單不存在" }); return; }
+  if (!order) { res.status(404).json({ error: "銷貨單不存在" }); return; }
   if (order.orderSource === "ecount") { res.status(400).json({ error: "這是從舊系統（Ecount）搬過來的歷史單據，不能再建立出貨單" }); return; }
   if (order.status === "Completed" || order.status === "Cancelled") { res.status(400).json({ error: `訂單狀態為「${order.status}」，無法建立出貨單` }); return; }
   const active = await db.select({ items: deliveryNotesTable.items }).from(deliveryNotesTable)
@@ -388,7 +388,7 @@ router.patch("/delivery-notes/:id", async (req, res): Promise<void> => {
       if (!Number.isInteger(cid) || cid <= 0) { res.status(400).json({ error: "客戶格式不正確" }); return; }
       if (existing.salesOrderId) {
         const [so] = await db.select({ customerId: salesOrdersTable.customerId }).from(salesOrdersTable).where(eq(salesOrdersTable.id, existing.salesOrderId));
-        if (so && so.customerId !== cid) { res.status(400).json({ error: "客戶與銷售訂單不符" }); return; }
+        if (so && so.customerId !== cid) { res.status(400).json({ error: "客戶與銷貨單不符" }); return; }
       }
       const [cust] = await db.select({ id: customersTable.id }).from(customersTable).where(eq(customersTable.id, cid));
       if (!cust) { res.status(400).json({ error: "客戶不存在" }); return; }
@@ -541,7 +541,7 @@ router.post("/delivery-notes/from-order/:orderId", async (req, res): Promise<voi
       // 鎖定母單，讓同一訂單的並發「建立剩餘出貨」依序計算，避免重複超額建立。
       const [order] = await tx.select().from(salesOrdersTable)
         .where(eq(salesOrdersTable.id, orderId)).for("update");
-      if (!order) throw Object.assign(new Error("銷售訂單不存在"), { statusCode: 404 });
+      if (!order) throw Object.assign(new Error("銷貨單不存在"), { statusCode: 404 });
       if (order.status === "Completed" || order.status === "Cancelled") {
         throw new Error(`訂單狀態為「${order.status}」，無法建立出貨單`);
       }
@@ -585,7 +585,7 @@ router.post("/delivery-notes/from-order/:orderId", async (req, res): Promise<voi
         departmentId: order.departmentId, projectId: order.projectId, handlerId: order.handlerId,
       }).returning();
       await tx.insert(activitiesTable).values({
-        type: "create", title: "從銷售訂單建立出貨單",
+        type: "create", title: "從銷貨單建立出貨單",
         description: `${note.noteNumber} - ${customer?.name || "客戶"}`, module: "Sales",
       });
       return { note, customerName: customer?.name || "Unknown" };

@@ -13,6 +13,8 @@ export function LeaveBalanceCard({ employeeId }: { employeeId: number }) {
   if (error) return null;
   const annual = data?.annual;
   const expiring = annual?.period && annual.remaining > 0 && (annual.daysToExpiry ?? 999) <= 60;
+  // 補休餘額（加班換來的時數）
+  const comp = (data as (typeof data & { compTime?: { remainingHours: number; pendingHours: number; nextExpiry: string | null } }) | undefined)?.compTime;
 
   return (
     <Card>
@@ -40,6 +42,15 @@ export function LeaveBalanceCard({ employeeId }: { employeeId: number }) {
               </div>
             )}
             {annual.next && <div>下次發放：{annual.next.date}（{annual.next.label}，{annual.next.days} 天）</div>}
+          </div>
+        )}
+        {comp && (comp.remainingHours > 0 || comp.pendingHours > 0) && (
+          <div className="text-xs pt-1 border-t">
+            <span className="font-medium">補休剩 {comp.remainingHours} 小時</span>
+            <span className="text-muted-foreground">
+              {comp.pendingHours > 0 ? `（另有 ${comp.pendingHours} 小時待審）` : ""}
+              {comp.nextExpiry ? `，最近到期日 ${comp.nextExpiry}，到期沒休完會折發加班費` : ""}
+            </span>
           </div>
         )}
         {data && data.usage.some(u => u.used > 0 || u.pending > 0) && (

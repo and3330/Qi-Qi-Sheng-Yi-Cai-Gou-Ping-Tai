@@ -159,7 +159,7 @@ export default function MonthlyDigestPage() {
 
           <Card className="print-card">
             <CardContent className="grid grid-cols-1 md:grid-cols-3 divide-x p-3 text-center">
-              <div><div className="text-xs text-muted-foreground">新建銷售訂單</div><div className="text-xl font-bold">{data.counts.orders}</div></div>
+              <div><div className="text-xs text-muted-foreground">新建銷貨單</div><div className="text-xl font-bold">{data.counts.orders}</div></div>
               <div><div className="text-xs text-muted-foreground">新建報價單</div><div className="text-xl font-bold">{data.counts.quotations}</div></div>
               <div><div className="text-xs text-muted-foreground">新建發票</div><div className="text-xl font-bold">{data.counts.invoices}</div></div>
             </CardContent>

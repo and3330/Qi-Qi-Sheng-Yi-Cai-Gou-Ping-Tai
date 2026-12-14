@@ -1,8 +1,9 @@
 import { sql, type SQL } from "drizzle-orm";
 
 /**
- * 日記帳的「交易類型」，照 Ecount「查詢會計交易」的分法，從分錄用到的科目推出來：
+ * 會計交易處理的「交易類型」，照 Ecount「查詢會計交易」的分法，從分錄用到的科目推出來：
  * 錢進銀行／現金是收款、錢出去是付款、兩邊都有是轉帳；沒動到錢的，掛應收是應收、掛應付是應付，其餘是一般。
+ * 已經被沖掉的舊分錄（作廢、修改前的那一筆）和沖銷分錄都歸「沖銷」，收款、付款只列現在有效的（老闆 2026-12-07）。
  */
 export const JOURNAL_KINDS = ["receipt", "payment", "transfer", "receivable", "payable", "general", "reversal"] as const;
 export type JournalKind = typeof JOURNAL_KINDS[number];
@@ -16,7 +17,7 @@ const CASH = "(銀行存款|庫存現金|零用金|電子支付存款|約當現�
  * 每筆分錄只掃一次自己的分錄行：科目名稱優先用分錄行裡存好的，沒有才去查科目表（查表很慢，上萬筆會拖到二十幾秒）。
  */
 export const journalKindSql: SQL<string> = sql<string>`(CASE
-  WHEN journal_entries.description LIKE '沖銷 %' OR journal_entries.description LIKE '作廢%' THEN 'reversal'
+  WHEN journal_entries.description LIKE '沖銷 %' OR journal_entries.description LIKE '作廢%' OR journal_entries.description LIKE '修改沖回%' OR journal_entries.status = 'Reversed' THEN 'reversal'
   ELSE (SELECT CASE
       WHEN bool_or(d > 0 AND n ~ ${CASH}) AND bool_or(c > 0 AND n ~ ${CASH}) THEN 'transfer'
       WHEN bool_or(d > 0 AND n ~ ${CASH}) THEN 'receipt'

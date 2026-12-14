@@ -23,7 +23,7 @@ const RESOURCES: Record<string, [string, string]> = {
   "items": ["庫存", "品項"], "item-categories": ["庫存", "品項分類"], "item-types": ["庫存", "品項類型"], "brands": ["庫存", "品牌"],
   "warehouses": ["庫存", "倉庫"], "stock-entries": ["庫存", "庫存異動"], "stock-counts": ["庫存", "盤點單"], "inventory-lookup": ["庫存", "查庫存"],
   // 會計與收付款
-  "accounts": ["會計", "會計科目"], "journal-entries": ["會計", "日記帳分錄"], "invoices": ["會計", "發票"], "vouchers": ["會計", "收款單／付款單／傳票"],
+  "accounts": ["會計", "會計科目"], "journal-entries": ["會計", "會計交易分錄"], "invoices": ["會計", "發票"], "vouchers": ["會計", "收款單／付款單／傳票"],
   "payment-requests": ["會計", "付款申請"], "my-requests": ["會計", "我的申請（員工請款）"], "receivables": ["會計", "應收帳款"], "advances": ["會計", "預收／預付"],
   "payment-terms": ["會計", "付款條件"], "recurring-invoices": ["會計", "定期發票"], "dunning": ["會計", "催收"], "budgets": ["會計", "預算"],
   "bank-statements": ["會計", "銀行對帳單"], "bank-reconciliation": ["會計", "銀行對帳"], "currencies": ["會計", "幣別"], "exchange-rates": ["會計", "匯率"],

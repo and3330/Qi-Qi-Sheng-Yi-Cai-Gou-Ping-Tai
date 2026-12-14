@@ -13,7 +13,8 @@ async function loadHrFacts(r: Range) {
   const [slips, emps, att, depts, sales] = await Promise.all([
     tenantPool.query(`SELECT s.year, s.month, s.employee_id AS "employeeId", e.department_id AS "departmentId",
                              s.gross_salary AS gross, s.labor_insurance_employer AS "laborEmployer",
-                             s.health_insurance_employer AS "healthEmployer", s.pension_employer AS "pensionEmployer"
+                             s.health_insurance_employer AS "healthEmployer", s.pension_employer AS "pensionEmployer",
+                             (s.occupational_insurance_employer + s.wage_arrears_fund_employer + s.supplementary_premium_employer) AS "otherEmployer"
                         FROM salary_slips s LEFT JOIN employees e ON e.id = s.employee_id
                        WHERE s.status IN ('confirmed','paid') AND (s.year * 100 + s.month) BETWEEN $1 AND $2`, [startYm, endYm]),
     tenantPool.query(`SELECT id, department_id AS "departmentId", TRIM(COALESCE(last_name,'') || COALESCE(first_name,'')) AS name
@@ -37,7 +38,7 @@ export async function buildHr(r: Range): Promise<HrResponse> {
   const [f, journal] = await Promise.all([loadHrFacts(r), loadJournal(r)]);
   const pnl = computePnL(journal.entries.filter((e) => !e.isInternalTransfer), journal.accounts);
   const hasJournal = journal.entries.length > 0;
-  const slips = f.slips.map((s: any) => ({ ...s, gross: num(s.gross), laborEmployer: num(s.laborEmployer), healthEmployer: num(s.healthEmployer), pensionEmployer: num(s.pensionEmployer) }));
+  const slips = f.slips.map((s: any) => ({ ...s, gross: num(s.gross), laborEmployer: num(s.laborEmployer), healthEmployer: num(s.healthEmployer), pensionEmployer: num(s.pensionEmployer), otherEmployer: num(s.otherEmployer) }));
 
   const monthly = monthsBetween(r.startDate, r.endDate).map((m) => {
     const [y, mo] = m.split("-").map(Number);
@@ -101,7 +102,7 @@ export async function buildHr(r: Range): Promise<HrResponse> {
       { text: "薪資只計入狀態為已確認或已發放的薪資單，依薪資所屬年月歸期（區間頭尾月整月計入）。" },
       { text: "雇主人事成本 = 應發薪資 + 勞保雇主負擔 + 健保雇主負擔 + 勞退雇主提繳。" },
       { text: "人均產值 = 期間會計營業收入 ÷ 有薪資單月份的平均發薪人數。部門依員工目前所屬部門歸屬。" },
-      { text: "業務產值為非草稿、非取消銷售訂單金額（依承辦業務）；系統未設定佣金規則，因此不計算提成。" },
+      { text: "業務產值為非草稿、非取消銷貨單金額（依承辦業務）；系統未設定佣金規則，因此不計算提成。" },
     ],
   };
 }

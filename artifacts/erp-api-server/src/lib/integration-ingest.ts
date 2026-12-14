@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { integrationEventsTable, integrationSourcesTable, journalEntriesTable, salesOrdersTable, type IntegrationSource } from "@workspace/erp-db";
 import { normalizeEvent } from "./integration-format";
 import { processEvent } from "./integration-process";
@@ -27,6 +27,19 @@ async function alreadyPostedByLegacy(database: Database, legacy: LegacyRef | und
     if (entry) return `舊的同步已經入過帳（分錄 ${legacy.journalEntryNumber}），不再重複入帳`;
   }
   return null;
+}
+
+/**
+ * 訂單先進來、發票後開：重送的訂單如果這次帶了發票號碼（或換了號碼），補到收件匣和銷貨單上。
+ * 只補發票號碼，不動金額與分錄。回傳有沒有補。
+ */
+async function fillInvoiceNumber(database: Database, record: { id: number; payload: unknown }, invoiceNumber: string | undefined): Promise<boolean> {
+  if (!invoiceNumber || (record.payload as any)?.invoiceNumber === invoiceNumber) return false;
+  const patch = JSON.stringify({ invoiceNumber });
+  await database.update(integrationEventsTable).set({ payload: sql`${integrationEventsTable.payload} || ${patch}::jsonb` }).where(eq(integrationEventsTable.id, record.id));
+  await database.update(salesOrdersTable).set({ extraFields: sql`coalesce(${salesOrdersTable.extraFields}, '{}'::jsonb) || ${patch}::jsonb` })
+    .where(sql`${salesOrdersTable.extraFields}->>'integrationEventId' = ${String(record.id)}`);
+  return true;
 }
 
 export async function ingestEvents(
@@ -64,6 +77,8 @@ export async function ingestEvents(
       } else if (record.status === "failed" || record.status === "pending") {
         // 重送的如果上次沒成功就再試一次（多半是對應設定補好了）
         record = await processEvent(database as any, record.id, opts.actor);
+      } else if (record.status === "processed" && event.kind === "order") {
+        await fillInvoiceNumber(database, record, (event.data as { invoiceNumber?: string }).invoiceNumber);
       }
       results.push({
         ok: record.status === "processed" || record.status === "ignored", duplicate: !inserted, id: record.id,

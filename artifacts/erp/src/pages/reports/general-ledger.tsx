@@ -1,3 +1,4 @@
+import { DepartmentFilterOptions, ProjectFilterOptions } from "@/components/shared/dimension-filter-options";
 import { useState, useEffect } from "react";
 import { departmentLabel, projectLabel } from "@/lib/select-options";
 import { ReportHeader } from "@/components/shared/report-header";
@@ -172,14 +173,14 @@ export default function GeneralLedgerPage() {
               <label className="mb-1 block text-sm font-medium text-muted-foreground">部門</label>
               <select className={select} value={departmentId} onChange={e => setDepartmentId(e.target.value)} aria-label="部門">
                 <option value="">全部部門</option>
-                {departments.map(d => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
+                <DepartmentFilterOptions departments={departments} />
               </select>
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium text-muted-foreground">專案</label>
               <select className={select} value={projectId} onChange={e => setProjectId(e.target.value)} aria-label="專案">
                 <option value="">全部專案</option>
-                {projects.map(p => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
+                <ProjectFilterOptions projects={projects} />
               </select>
             </div>
           </div>

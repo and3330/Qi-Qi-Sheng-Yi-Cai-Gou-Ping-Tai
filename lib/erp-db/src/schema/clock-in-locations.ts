@@ -12,6 +12,8 @@ export const clockInLocationsTable = pgTable("clock_in_locations", {
   longitude: numeric("longitude", { precision: 10, scale: 7 }).notNull(),
   radiusMeters: integer("radius_meters").notNull().default(300),
   isActive: boolean("is_active").notNull().default(true),
+  // NFC 貼紙代碼：寫進貼紙的打卡網址裡帶這組代碼；重新產生就等於作廢舊貼紙
+  nfcToken: text("nfc_token"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

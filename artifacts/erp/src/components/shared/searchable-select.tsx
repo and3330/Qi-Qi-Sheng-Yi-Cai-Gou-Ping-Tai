@@ -134,7 +134,7 @@ export function SearchableSelect({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className={cn("w-[--radix-popover-trigger-width] p-0", className)} align="start">
+      <PopoverContent className={cn("w-(--radix-popover-trigger-width) p-0", className)} align="start">
         {list}
       </PopoverContent>
     </Popover>

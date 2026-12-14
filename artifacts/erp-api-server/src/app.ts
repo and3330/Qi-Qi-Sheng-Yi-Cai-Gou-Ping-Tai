@@ -14,6 +14,7 @@ import { tenantContext } from "./middleware/tenant-context";
 import { databaseTimings } from "./middleware/database-timings";
 import { subscriptionGate } from "./middleware/saas-guard";
 import { moduleGuard } from "./middleware/module-guard";
+import { sharedDemoGuard } from "./middleware/demo-guard";
 import { permissionGuard } from "./middleware/permission-guard";
 import { postedChangeGuard } from "./middleware/posted-change-guard";
 import { WebhookHandlers } from "./lib/webhookHandlers";
@@ -145,7 +146,7 @@ app.use("/api", (req, res, next) => {
 });
 
 // postedChangeGuard：已入帳單據的修改、作廢先送審（要在 auditLogger 前面，送審不算真的改了）
-app.use("/api", optionalApiKeyAuth, tenantContext, subscriptionGate, moduleGuard, employeeAccessGuard, permissionGuard, postedChangeGuard, auditLogger, router);
+app.use("/api", optionalApiKeyAuth, tenantContext, subscriptionGate, sharedDemoGuard, moduleGuard, employeeAccessGuard, permissionGuard, postedChangeGuard, auditLogger, router);
 app.use("/api", multerErrorHandler);
 
 export default app;

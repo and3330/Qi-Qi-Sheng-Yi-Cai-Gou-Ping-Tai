@@ -15,6 +15,38 @@ import { Calculator, Save, DollarSign, CalendarCheck, Settings2, ChevronDown, Us
 import { LookupSelect } from "@/components/shared/lookup-select";
 const fmt = (n: number) => `$${n.toLocaleString()}`;
 
+/** 新規則多出來的欄位（後端回傳，共用型別還沒有） */
+type SlipExtras = {
+  bonus?: number; annualLeavePayout?: number; compTimePayout?: number;
+  supplementaryPremiumEmployee?: number; incomeTaxWithheld?: number;
+  occupationalInsuranceEmployer?: number; wageArrearsFundEmployer?: number; supplementaryPremiumEmployer?: number;
+  employerCost?: number; warnings?: string[]; notes?: string[];
+};
+type OvertimeLine = { date: string; dayType: string; workedMinutes: number; overtimeMinutes: number; pay: number; holidayPay: number; comp: boolean };
+type BasisExtras = {
+  warnings?: string[]; regularAllowances?: number;
+  settings: { otRate3?: number };
+  overtime: { hoursAtRate3?: number; overtimePay?: number; holidayPay?: number; compHours?: number; monthlyOvertimeHours?: number; lines?: OvertimeLine[] };
+};
+type SettingsExtras = { occupationalAccidentRate?: string | number | null; compTimeExpiryMonths?: number | string | null };
+const DAY_TYPE_LABELS: Record<string, string> = { workday: "平日", restDay: "休息日", regularLeave: "例假", holiday: "國定假日" };
+const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
+
+const employerCostOf = (r: SalaryCalcResult & SlipExtras) =>
+  r.laborInsuranceEmployer + r.healthInsuranceEmployer + r.pensionEmployer
+  + (r.occupationalInsuranceEmployer ?? 0) + (r.wageArrearsFundEmployer ?? 0) + (r.supplementaryPremiumEmployer ?? 0);
+
+function NoticeList({ title, items, tone }: { title: string; items?: string[]; tone: "warn" | "info" }) {
+  if (!items || items.length === 0) return null;
+  const cls = tone === "warn" ? "border-amber-300 bg-amber-50 text-amber-800" : "border-gray-200 bg-gray-50 text-gray-600";
+  return (
+    <div className={`rounded-lg border p-3 text-xs space-y-1 ${cls}`}>
+      <div className="font-semibold">{title}</div>
+      {items.map((t, i) => <div key={i}>・{t}</div>)}
+    </div>
+  );
+}
+
 export default function SalaryCalcPage() {
   const { data: employees } = useListEmployees();
   const now = new Date();
@@ -33,9 +65,12 @@ export default function SalaryCalcPage() {
   const [overtimePay, setOvertimePay] = useState("0");
   const [otherAllowances, setOtherAllowances] = useState("0");
   const [attendanceDeduction, setAttendanceDeduction] = useState("0");
-  const [basis, setBasis] = useState<AttendanceBasis | null>(null);
+  const [bonus, setBonus] = useState("0");
+  // 期滿或離職沒休完的特休、到期的補休，是否自動折算工資列入這張薪資單
+  const [includePayouts, setIncludePayouts] = useState(false);
+  const [basis, setBasis] = useState<(AttendanceBasis & BasisExtras) | null>(null);
   const [loadingBasis, setLoadingBasis] = useState(false);
-  const [result, setResult] = useState<SalaryCalcResult | null>(null);
+  const [result, setResult] = useState<(SalaryCalcResult & SlipExtras) | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -45,7 +80,7 @@ export default function SalaryCalcPage() {
   const [batchLoading, setBatchLoading] = useState(false);
 
   // 設定
-  const [settings, setSettings] = useState<PayrollSettings | null>(null);
+  const [settings, setSettings] = useState<(PayrollSettings & SettingsExtras) | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -85,7 +120,9 @@ export default function SalaryCalcPage() {
         overtimePay: Number(overtimePay),
         otherAllowances: Number(otherAllowances),
         attendanceDeduction: Number(attendanceDeduction),
-      });
+        bonus: Number(bonus) || 0,
+        skipPayouts: !includePayouts,
+      } as any);
       setResult(res);
       setMessage(null);
     } catch (e: any) {
@@ -117,7 +154,7 @@ export default function SalaryCalcPage() {
     setBatchLoading(true);
     setBatchResult(null);
     try {
-      const data = await payrollApi.batchGenerate({ year: Number(year), month: Number(month), dryRun: true });
+      const data = await payrollApi.batchGenerate({ year: Number(year), month: Number(month), dryRun: true, skipPayouts: !includePayouts } as any);
       setBatchPreview(data);
       setMessage(null);
     } catch (e: any) {
@@ -131,7 +168,7 @@ export default function SalaryCalcPage() {
     if (!projectId) { setMessage({ type: "error", text: PROJECT_REQUIRED }); return; }
     setBatchLoading(true);
     try {
-      const data = await payrollApi.batchGenerate({ year: Number(year), month: Number(month), projectId: Number(projectId) });
+      const data = await payrollApi.batchGenerate({ year: Number(year), month: Number(month), projectId: Number(projectId), skipPayouts: !includePayouts } as any);
       setBatchResult(data);
       setBatchPreview(null);
       setMessage({
@@ -156,6 +193,8 @@ export default function SalaryCalcPage() {
         otThresholdHours: settings.otThresholdHours,
         lateDeductionEnabled: settings.lateDeductionEnabled,
         absenceDeductionEnabled: settings.absenceDeductionEnabled,
+        occupationalAccidentRate: settings.occupationalAccidentRate === "" ? null : settings.occupationalAccidentRate ?? null,
+        compTimeExpiryMonths: settings.compTimeExpiryMonths === "" ? null : settings.compTimeExpiryMonths ?? null,
       } as any);
       setSettings(updated);
       setMessage({ type: "success", text: "設定已儲存，重新帶入出勤資料即可套用新費率。" });
@@ -175,7 +214,7 @@ export default function SalaryCalcPage() {
           <CollapsibleTrigger asChild>
             <CardHeader className="cursor-pointer">
               <CardTitle className="flex items-center justify-between text-base">
-                <span className="flex items-center gap-2"><Settings2 className="h-4 w-4" /> 加班費率與扣款設定</span>
+                <span className="flex items-center gap-2"><Settings2 className="h-4 w-4" /> 加班費率、職災費率、補休與扣款設定</span>
                 <ChevronDown className={`h-4 w-4 transition-transform ${settingsOpen ? "rotate-180" : ""}`} />
               </CardTitle>
             </CardHeader>
@@ -200,11 +239,21 @@ export default function SalaryCalcPage() {
                       onChange={(e) => setSettings({ ...settings, otRate2: e.target.value })} />
                   </div>
                   <div>
-                    <label className="text-sm font-medium mb-1 block">前段時數上限（小時/日）</label>
-                    <Input type="number" step="0.5" value={settings.otThresholdHours}
-                      onChange={(e) => setSettings({ ...settings, otThresholdHours: e.target.value })} />
+                    <label className="text-sm font-medium mb-1 block">職災保險費率（%）</label>
+                    <Input type="number" step="0.01" placeholder="例如 0.11" value={settings.occupationalAccidentRate ?? ""}
+                      onChange={(e) => setSettings({ ...settings, occupationalAccidentRate: e.target.value })} />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-1 block">補休期限（月）</label>
+                    <Input type="number" min="1" max="12" placeholder="留空 = 到特休年度最後一天" value={settings.compTimeExpiryMonths ?? ""}
+                      onChange={(e) => setSettings({ ...settings, compTimeExpiryMonths: e.target.value })} />
                   </div>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  加班費依日別計算：平日前 2 小時用前段倍率、之後用後段倍率；休息日前 2 小時前段、第 3–8 小時後段、第 9 小時起後段 + 1；
+                  國定假日與例假出勤加發一日工資，超過 8 小時照平日加班算。倍率設得比法定（1 又 1/3、1 又 2/3）低時，系統會用法定倍率。
+                  時薪 =（本薪 + 經常性津貼）÷ 時薪除數。職災保險費率每個行業不同，請照勞保局繳款單上的費率填。
+                </p>
                 <div className="flex flex-wrap gap-6">
                   <label className="flex items-center gap-2 text-sm">
                     <Switch checked={settings.lateDeductionEnabled}
@@ -239,7 +288,7 @@ export default function SalaryCalcPage() {
                 <SelectContent>
                   {employees?.map((emp) => (
                     <SelectItem key={emp.id} value={String(emp.id)}>
-                      {emp.firstName} {emp.lastName}
+                      {emp.firstName} {emp.lastName}{emp.status && emp.status !== "Active" ? "（已離職）" : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -273,8 +322,16 @@ export default function SalaryCalcPage() {
               <label className="text-sm font-medium mb-1 block">其他津貼（臨時）</label>
               <Input type="number" value={otherAllowances} onChange={(e) => { setOtherAllowances(e.target.value); invalidateCalculation(); }} />
             </div>
+            <div>
+              <label className="text-sm font-medium mb-1 block">獎金（年終、績效等）</label>
+              <Input type="number" value={bonus} onChange={(e) => { setBonus(e.target.value); invalidateCalculation(); }} />
+            </div>
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">每月固定的津貼與扣款請到「薪資項目」設定，計算時會自動帶入；這裡的「其他津貼」只填這個月臨時多給的金額。</p>
+          <p className="mt-3 text-xs text-muted-foreground">每月固定的津貼與扣款請到「薪資項目」設定，計算時會自動帶入；這裡的「其他津貼」只填這個月臨時多給的金額。獎金會另外算二代健保補充保費（全年累計超過投保金額 4 倍的部分）與扣繳。期滿或離職沒休完的特休、到期的補休會自動折算工資列入。</p>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <Switch checked={includePayouts} onCheckedChange={(v) => { setIncludePayouts(v); setBatchPreview(null); invalidateCalculation(); }} />
+            自動列入特休、補休沒休完折發的工資（已經用別的方式發過的，請先到「請假管理 → 特休總覽」按已發放，或把這個關掉）
+          </label>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="outline" onClick={loadAttendance} disabled={!employeeId || loadingBasis}>
               <CalendarCheck className="h-4 w-4 mr-2" /> {loadingBasis ? "載入中..." : "帶入出勤資料"}
@@ -330,6 +387,12 @@ export default function SalaryCalcPage() {
                         <td className="py-2 pr-2">
                           {badge(r.status, r.reason)}
                           {r.reason && <span className="ml-2 text-xs text-gray-400">{r.reason}</span>}
+                          {((r as { warnings?: string[] }).warnings || []).map((w, i) => (
+                            <div key={i} className="mt-1 text-xs text-amber-700">⚠ {w}</div>
+                          ))}
+                          {((r as { notes?: string[] }).notes || []).map((n, i) => (
+                            <div key={i} className="mt-1 text-xs text-gray-500">{n}</div>
+                          ))}
                         </td>
                         <td className="py-2 pr-2 text-right font-mono">{r.overtimePay !== undefined ? fmt(r.overtimePay) : "—"}</td>
                         <td className="py-2 pr-2 text-right font-mono">{r.attendanceDeduction !== undefined ? (r.attendanceDeduction > 0 ? `-${fmt(r.attendanceDeduction)}` : fmt(0)) : "—"}</td>
@@ -374,17 +437,40 @@ export default function SalaryCalcPage() {
             <div className="mt-3 text-xs text-gray-500 space-y-1">
               <div>
                 建議加班費 {fmt(basis.overtime.suggestedOvertimePay)}：
-                前段 {basis.overtime.hoursAtRate1} 小時 × {basis.settings.otRate1} 倍
-                {basis.overtime.hoursAtRate2 > 0 ? ` + 後段 ${basis.overtime.hoursAtRate2} 小時 × ${basis.settings.otRate2} 倍` : ""}
-                （時薪 = 月薪 ÷ {basis.settings.monthlyDivisor}）
+                {basis.overtime.hoursAtRate1} 小時 × {basis.settings.otRate1} 倍
+                {basis.overtime.hoursAtRate2 > 0 ? ` + ${basis.overtime.hoursAtRate2} 小時 × ${basis.settings.otRate2} 倍` : ""}
+                {(basis.overtime.hoursAtRate3 ?? 0) > 0 ? ` + ${basis.overtime.hoursAtRate3} 小時 × ${basis.settings.otRate3} 倍` : ""}
+                {(basis.overtime.holidayPay ?? 0) > 0 ? ` + 假日出勤加發 ${fmt(basis.overtime.holidayPay ?? 0)}` : ""}
+                （時薪 =（本薪{(basis.regularAllowances ?? 0) > 0 ? ` + 經常性津貼 ${fmt(basis.regularAllowances ?? 0)}` : ""}）÷ {basis.settings.monthlyDivisor}，加班照實際分鐘數計）
+                {(basis.overtime.compHours ?? 0) > 0 ? `；另有 ${basis.overtime.compHours} 小時換成補休，不發加班費` : ""}
               </div>
+              {(basis.overtime.lines || []).length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="mt-1 text-xs">
+                    <thead><tr className="text-left text-gray-400"><th className="pr-4">日期</th><th className="pr-4">日別</th><th className="pr-4">出勤</th><th className="pr-4">加班時數</th><th className="pr-4">加班費</th><th>假日加發</th></tr></thead>
+                    <tbody>
+                      {(basis.overtime.lines || []).map((l) => (
+                        <tr key={l.date}>
+                          <td className="pr-4">{l.date}</td>
+                          <td className="pr-4">{DAY_TYPE_LABELS[l.dayType] || l.dayType}</td>
+                          <td className="pr-4">{hours(l.workedMinutes)} 小時</td>
+                          <td className="pr-4">{hours(l.overtimeMinutes)} 小時{l.comp ? "（換補休）" : ""}</td>
+                          <td className="pr-4">{fmt(Math.round(l.pay))}</td>
+                          <td>{l.holidayPay > 0 ? fmt(Math.round(l.holidayPay)) : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               <div>
                 建議出勤扣款 {fmt(basis.deductions.suggestedAttendanceDeduction)}：
                 遲到扣款 {basis.settings.lateDeductionEnabled ? fmt(basis.deductions.lateDeduction) : "未啟用"}、
                 缺勤扣款 {basis.settings.absenceDeductionEnabled ? fmt(basis.deductions.absenceDeduction) : "未啟用"}、
-                請假扣薪 {fmt(basis.deductions.leaveDeduction ?? 0)}（事假不給薪、病假與生理假半薪）
+                請假扣薪 {fmt(basis.deductions.leaveDeduction ?? 0)}（事假不給薪；病假全年 30 天內半薪、超過不給薪；生理假半薪）
               </div>
             </div>
+            <div className="mt-3"><NoticeList title="請注意（不影響計算，請確認是否符合勞基法）" items={basis.warnings} tone="warn" /></div>
           </CardContent>
         </Card>
       )}
@@ -397,6 +483,7 @@ export default function SalaryCalcPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
+                <NoticeList title="請注意" items={result.warnings} tone="warn" />
                 <div className="flex justify-between py-2 border-b"><span>底薪</span><span className="font-mono">{fmt(result.baseSalary)}</span></div>
                 <div className="flex justify-between py-2 border-b"><span>加班費</span><span className="font-mono">{fmt(result.overtimePay)}</span></div>
                 {(result.components || []).filter(c => c.kind === "earning").length > 0
@@ -404,6 +491,9 @@ export default function SalaryCalcPage() {
                     <div key={i} className="flex justify-between py-2 border-b"><span>{c.name}</span><span className="font-mono">{fmt(c.amount)}</span></div>
                   ))
                   : <div className="flex justify-between py-2 border-b"><span>其他津貼</span><span className="font-mono">{fmt(result.otherAllowances)}</span></div>}
+                {(result.bonus ?? 0) > 0 && <div className="flex justify-between py-2 border-b"><span>獎金</span><span className="font-mono">{fmt(result.bonus ?? 0)}</span></div>}
+                {(result.annualLeavePayout ?? 0) > 0 && <div className="flex justify-between py-2 border-b"><span>特休未休折發工資</span><span className="font-mono">{fmt(result.annualLeavePayout ?? 0)}</span></div>}
+                {(result.compTimePayout ?? 0) > 0 && <div className="flex justify-between py-2 border-b"><span>補休未休折發工資</span><span className="font-mono">{fmt(result.compTimePayout ?? 0)}</span></div>}
                 <div className="flex justify-between py-2 border-b font-semibold text-blue-600"><span>應發合計</span><span className="font-mono">{fmt(result.grossSalary)}</span></div>
 
                 <div className="pt-2 text-sm font-semibold text-gray-500">扣繳項目</div>
@@ -411,13 +501,13 @@ export default function SalaryCalcPage() {
                   <span>勞保費（員工自付 20%）</span>
                   <span className="font-mono">-{fmt(result.laborInsuranceEmployee)}</span>
                 </div>
-                <div className="text-xs text-gray-400 -mt-2 mb-1">投保級距：{fmt(result.laborInsuranceBracket)} × 12.5% × 20%</div>
+                <div className="text-xs text-gray-400 -mt-2 mb-1">投保薪資：{fmt(result.laborInsuranceBracket)} × 12.5% × 20%（破月按天數）</div>
 
                 <div className="flex justify-between py-2 border-b text-red-600">
                   <span>健保費（員工自付 30%）{result.healthInsuranceDependents > 0 ? `含${result.healthInsuranceDependents}位眷屬` : ""}</span>
                   <span className="font-mono">-{fmt(result.healthInsuranceEmployee)}</span>
                 </div>
-                <div className="text-xs text-gray-400 -mt-2 mb-1">投保級距：{fmt(result.healthInsuranceBracket)} × 5.17% × 30% × (1+{Math.min(result.healthInsuranceDependents, 3)})</div>
+                <div className="text-xs text-gray-400 -mt-2 mb-1">投保金額：{fmt(result.healthInsuranceBracket)} × 5.17% × 30% × (1+{Math.min(result.healthInsuranceDependents, 3)})</div>
 
                 {result.pensionEmployeeSelf > 0 && (
                   <div className="flex justify-between py-2 border-b text-red-600">
@@ -437,8 +527,16 @@ export default function SalaryCalcPage() {
                   <div key={i} className="flex justify-between py-2 border-b text-red-600"><span>{c.name}</span><span className="font-mono">-{fmt(c.amount)}</span></div>
                 ))}
 
+                {(result.supplementaryPremiumEmployee ?? 0) > 0 && (
+                  <div className="flex justify-between py-2 border-b text-red-600"><span>二代健保補充保費（獎金 2.11%）</span><span className="font-mono">-{fmt(result.supplementaryPremiumEmployee ?? 0)}</span></div>
+                )}
+                {(result.incomeTaxWithheld ?? 0) > 0 && (
+                  <div className="flex justify-between py-2 border-b text-red-600"><span>薪資所得扣繳稅額</span><span className="font-mono">-{fmt(result.incomeTaxWithheld ?? 0)}</span></div>
+                )}
+
                 <div className="flex justify-between py-2 border-b font-semibold text-red-600"><span>扣繳合計</span><span className="font-mono">-{fmt(result.totalDeductions)}</span></div>
                 <div className="flex justify-between py-3 text-xl font-bold text-green-600 bg-green-50 rounded-lg px-3"><span>實發金額</span><span className="font-mono">{fmt(result.netSalary)}</span></div>
+                <NoticeList title="計算說明" items={result.notes} tone="info" />
               </div>
             </CardContent>
           </Card>
@@ -461,15 +559,28 @@ export default function SalaryCalcPage() {
                   <span>勞退提撥（6%）</span>
                   <span className="font-mono text-orange-600">{fmt(result.pensionEmployer)}</span>
                 </div>
-                <div className="text-xs text-gray-400 -mt-2 mb-1">提繳級距：{fmt(result.pensionBracket)} × 6%</div>
+                <div className="text-xs text-gray-400 -mt-2 mb-1">提繳工資：{fmt(result.pensionBracket)} × 6%</div>
+                <div className="flex justify-between py-2 border-b">
+                  <span>職災保險（雇主全額）</span>
+                  <span className="font-mono text-orange-600">{fmt(result.occupationalInsuranceEmployer ?? 0)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b">
+                  <span>工資墊償基金（萬分之 2.5）</span>
+                  <span className="font-mono text-orange-600">{fmt(result.wageArrearsFundEmployer ?? 0)}</span>
+                </div>
+                <div className="flex justify-between py-2 border-b">
+                  <span>二代健保補充保費（雇主 2.11%）</span>
+                  <span className="font-mono text-orange-600">{fmt(result.supplementaryPremiumEmployer ?? 0)}</span>
+                </div>
+                <div className="text-xs text-gray-400 -mt-2 mb-1">（實發薪資 − 健保投保金額）× 2.11%；公司實際申報是全公司合計後計算，金額可能略低</div>
 
                 <div className="flex justify-between py-3 font-bold text-orange-600 bg-orange-50 rounded-lg px-3">
                   <span>雇主負擔合計</span>
-                  <span className="font-mono">{fmt(result.laborInsuranceEmployer + result.healthInsuranceEmployer + result.pensionEmployer)}</span>
+                  <span className="font-mono">{fmt(employerCostOf(result))}</span>
                 </div>
                 <div className="flex justify-between py-3 font-bold text-purple-600 bg-purple-50 rounded-lg px-3">
                   <span>人事總成本</span>
-                  <span className="font-mono">{fmt(result.grossSalary + result.laborInsuranceEmployer + result.healthInsuranceEmployer + result.pensionEmployer)}</span>
+                  <span className="font-mono">{fmt(result.grossSalary + employerCostOf(result))}</span>
                 </div>
               </div>
 

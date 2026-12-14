@@ -96,27 +96,71 @@ const cmAdapter: Adapter = {
 
 // ───────── AI 大學（noncodingai.com）─────────
 const NCAI_BASE = "https://noncodingai.com/api/erp";
-// 國外金流的訂單舊同步就不處理（另外入帳），這裡維持一樣
-const NCAI_SKIP_GATEWAYS = new Set(["stripe", "airwallex"]);
+// 老闆 2026-12-02：只同步課程訂單、只同步綠界與藍新收款的、只同步 2026 年 11 月起的；其他通路、以前的都不要
+const NCAI_GATEWAYS = ["ecpay", "綠界", "newebpay", "藍新", "spgateway"];
+export const NCAI_FROM = "2026-11-01";
+/** 訂單成立的日期（台灣時間）；看不懂的日期回空字串 */
+const taipeiDate = (value: unknown): string => {
+  const time = new Date(String(value || "")).getTime();
+  return Number.isFinite(time) ? new Date(time + 8 * 3600_000).toISOString().slice(0, 10) : "";
+};
 
-/** 把 AI 大學出口的一張訂單轉成標準格式。對方的金額單位是「分」 */
+/** AI 大學的發票號碼。開立到一半的占位（ISSUING- 開頭）不是真的號碼，不收 */
+const ncaiInvoiceNo = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() && !value.trim().toUpperCase().startsWith("ISSUING-") ? value.trim() : undefined;
+
+/** 把 AI 大學出口的一張訂單轉成標準格式。對方的金額單位是「分」。不在同步範圍的回 null */
 export function ncaiOrderToEvent(o: any): RawEvent | null {
-  if (o?.status !== "completed" || NCAI_SKIP_GATEWAYS.has(String(o.paymentGateway || "").toLowerCase())) return null;
+  if (o?.status !== "completed") return null;
+  const gateway = String(o.paymentGateway || "").toLowerCase();
+  if (!NCAI_GATEWAYS.some(g => gateway.includes(g))) return null;
+  if (String(o.orderType || "course").toLowerCase() !== "course") return null;
+  const placed = taipeiDate(o.createdAt);
+  if (!placed || placed < NCAI_FROM) return null;
   const total = money((Number(o.amount) || 0) / 100);
   if (!(total > 0)) return null;
   const fee = money((Number(o.channelFeeAmount) || 0) / 100);
   return {
-    source: "ai-university", kind: "order", externalId: String(o.id), occurredAt: dateOf(o.createdAt),
+    source: "ai-university", kind: "order", externalId: String(o.id), occurredAt: placed,
     data: {
       type: String(o.orderType || "course"),
       buyer: { name: o.customerName || o.customerIdentifier || "AI 大學學員", email: o.customerEmail || undefined, phone: o.customerPhone || undefined },
       lines: [{ name: String(o.productName || "線上課程").slice(0, 200), quantity: 1, unitPrice: total, amount: total }],
-      total, taxType: Number(o.taxAmount) > 0 ? "taxable" : "exempt",
+      // 老闆 2026-12-04：課程收入一律含 5% 營業稅，要把稅拆出來
+      total, taxType: "taxable",
       payments: [{ method: o.paymentGateway || "online", amount: total }],
       paymentFee: fee > 0 && fee < total ? fee : undefined,
-      invoiceNumber: o.invoiceNo || undefined,
+      invoiceNumber: ncaiInvoiceNo(o.invoiceNo),
     },
     _legacy: { salesOrderNumber: `NCAI-O-${o.id}` },
+  };
+}
+
+/** 把 AI 大學「組合／班級訂單」出口（/credit-orders）的一張訂單轉成標準格式。
+ * 這個出口的金額單位是「元」，已付款的狀態叫 paid；同一張表還有點數儲值與服務，只收課程。不在同步範圍的回 null */
+export function ncaiBundleOrderToEvent(o: any): RawEvent | null {
+  if (o?.status !== "paid") return null;
+  if (String(o.orderCategory || "").toLowerCase() !== "course") return null;
+  const gateway = String(o.paymentGateway || "").toLowerCase();
+  if (!NCAI_GATEWAYS.some(g => gateway.includes(g))) return null;
+  if (String(o.currency || "TWD").toUpperCase() !== "TWD") return null;
+  const placed = taipeiDate(o.createdAt);
+  if (!placed || placed < NCAI_FROM) return null;
+  const total = money(Number(o.amount) || 0);
+  if (!(total > 0)) return null;
+  return {
+    // 加前綴，避免和單課訂單（/orders）的編號撞在一起
+    source: "ai-university", kind: "order", externalId: `order-${o.id}`, occurredAt: placed,
+    data: {
+      type: "course", orderNumber: o.orderNumber ? String(o.orderNumber) : undefined,
+      buyer: { name: o.customerName || "AI 大學學員", email: o.customerEmail || undefined, phone: o.customerPhone || undefined },
+      lines: [{ name: String(o.productName || "課程組合").slice(0, 200), quantity: 1, unitPrice: total, amount: total }],
+      total, taxType: "taxable",
+      payments: [{ method: o.paymentGateway || "online", amount: total }],
+      // AI 大學官網開出去的電子發票；還沒開或已作廢就沒有
+      invoiceNumber: ncaiInvoiceNo(o.invoiceNo),
+    },
+    _legacy: { salesOrderNumber: `NCAI-B-${o.id}` },
   };
 }
 
@@ -127,7 +171,8 @@ const ncaiAdapter: Adapter = {
     const all = async (path: string): Promise<any[]> => {
       const rows: any[] = [];
       for (let offset = 0; offset < 20_000; offset += 200) {
-        const body = await getJson(`${NCAI_BASE}${path}?limit=200&offset=${offset}`, headers);
+        // from 往前多抓一天（時區差），真正的範圍由 ncaiOrderToEvent 用台灣時間判斷
+        const body = await getJson(`${NCAI_BASE}${path}?limit=200&offset=${offset}&from=2026-10-31`, headers);
         rows.push(...(body.data || []));
         if (rows.length >= (body.pagination?.total ?? 0) || !body.data || body.data.length === 0) break;
       }
@@ -136,15 +181,9 @@ const ncaiAdapter: Adapter = {
     const events: RawEvent[] = [];
     let skipped = 0;
     for (const order of await all("/orders")) { const event = ncaiOrderToEvent(order); if (event) events.push(event); else skipped++; }
-    for (const e of await all("/expenses")) {
-      const amount = money((Number(e.amount) || 0) / 100);
-      if (!(amount > 0)) { skipped++; continue; }
-      events.push({
-        source: "ai-university", kind: "expense", externalId: `expense-${e.id}`, occurredAt: dateOf(e.date || e.createdAt),
-        data: { type: String(e.category || "其他"), description: `${e.category || "費用"} ${e.description || ""}`.trim(), amount, paid: true },
-        _legacy: { journalEntryNumber: `JE-NCAI-E-${e.id}` },
-      });
-    }
+    // 組合／班級訂單（有選課券的那種）在另一個出口，11 月起的綠界訂單都在這裡
+    for (const order of await all("/credit-orders")) { const event = ncaiBundleOrderToEvent(order); if (event) events.push(event); else skipped++; }
+    // 費用先不抓：老闆 2026-12-02 只說要同步銷貨單（課程、綠界／藍新、11 月起）。之後要同步費用再打開
     return { events, skipped };
   },
 };
@@ -211,11 +250,6 @@ export async function syncQiqiMemberTiers(database: any): Promise<number> {
   }
   return updated;
 }
-
-const taipeiDate = (d: unknown): string => {
-  const t = new Date(d as string);
-  return Number.isNaN(t.getTime()) ? "" : new Date(t.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
-};
 
 /** 把商城的一張訂單轉成標準格式（純轉換，方便測試）；還沒付款的回 null */
 export function qiqiOrderToEvent(o: any, items: any[]): RawEvent | null {

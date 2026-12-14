@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useEffect, useCallback } from "react";
 import { useAutoReloadKey } from "@/lib/auto-refresh";
 import { PageHeader } from "@/components/shared/page-header";
@@ -34,6 +35,7 @@ const empName = (e: any) => e ? (e.fullName || e.name || `${e.firstName || ""}${
 const qtyText = (n: number) => String(Math.round(n * 10000) / 10000);
 
 export default function WorkOrdersPage() {
+  useCustomerAliases();
   const reloadKey = useAutoReloadKey();
   const [orders, setOrders] = useState<WoItem[]>([]);
   const [boms, setBoms] = useState<Bom[]>([]);
@@ -155,7 +157,7 @@ export default function WorkOrdersPage() {
   };
 
   const filtered = orders.filter(o => {
-    if (searchTerm && !o.workOrderNumber.includes(searchTerm) && !o.itemName.includes(searchTerm) && !(o.customerName || "").includes(searchTerm)) return false;
+    if (searchTerm && !o.workOrderNumber.includes(searchTerm) && !o.itemName.includes(searchTerm) && !customerHit(o.customerName, searchTerm)) return false;
     if (filterStatus && o.status !== filterStatus) return false;
     return true;
   });

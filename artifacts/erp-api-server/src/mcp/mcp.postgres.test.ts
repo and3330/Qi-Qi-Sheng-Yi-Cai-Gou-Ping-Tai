@@ -26,7 +26,7 @@ import { toolSchemas, executeTool } from "./tools";
 import { validateDraft } from "./drafts";
 import { toCustomerDraftPayload } from "./customer-drafts";
 import { runWithTenant } from "@workspace/erp-db";
-import { CreateInvoiceBody, CreateVoucherBody } from "@workspace/erp-api-zod";
+import { CreateVoucherBody } from "@workspace/erp-api-zod";
 
 describe("MCP boundary unit checks", () => {
   it("uses exact bearer credential and rejects missing or malformed input", () => {
@@ -36,11 +36,12 @@ describe("MCP boundary unit checks", () => {
   it("redacts all arguments including key names and sensitive nested payloads", () => {
     expect(JSON.stringify(auditArgs({ password: "private", payload: { bankAccount: "secret" } }))).not.toMatch(/private|secret|password|bankAccount/);
   });
-  it("exposes exactly twenty-two tools (legacy key still sees ten) and rejects tenant injection, SQL and excessive limits", () => {
+  it("exposes exactly thirty-three tools (legacy key sees twelve) and rejects tenant injection, SQL and excessive limits", () => {
     // 2026-11-11：新增 5 個依身分開放的工具；原有共用金鑰仍只看得到原本的 10 個（identity.test.ts）
     // 2026-11-13：新增 4 個只給全權身分的工具（通用操作、報價單 PDF）
     // 2026-11-19：新增 erp_whoami（ERP 金鑰回答「代表誰、能做什麼」）
-    expect(Object.keys(toolSchemas)).toHaveLength(22);
+    // 2026-12-06：新增銀行對帳 9 個工具與 list_sales_order_options
+    expect(Object.keys(toolSchemas)).toHaveLength(36);
     expect(toolSchemas.search_documents.safeParse({ type:"invoices",limit:51 }).success).toBe(false);
     expect(toolSchemas.get_finance_summary.safeParse({ tenantId:2 }).success).toBe(false);
     expect(toolSchemas.get_document.safeParse({ type:"employees",id:1 }).success).toBe(false);
@@ -165,6 +166,15 @@ const enabled = process.env.MCP_TEST_PG_ROOT && process.env.MCP_TEST_PG_SOCKET;
     expect((await auditedTool(1,"search_customers",{keyword:"A",tenantId:2})).isError).toBe(true);
     expect((await owner.query("SELECT count(*)::int n FROM ai_actions WHERE status='denied'")).rows[0].n).toBe(2);
   });
+  it("carries a bank fee on receipt lines and rejects a fee that eats the whole line", async () => {
+    const base = {voucherType:"收款單",voucherDate:"2026-09-10",customerId:1,accountId:1,description:"fee"};
+    const body: any = await runWithTenant(1,() => validateDraft("receipt",{...base,items:[{invoiceId:1,amount:10,fee:3}]}));
+    expect(body.items[0]).toMatchObject({invoiceId:1,amount:10,fee:3});
+    expect(body.totalAmount).toBe("10.00");
+    await expect(runWithTenant(1,() => validateDraft("receipt",{...base,items:[{invoiceId:1,amount:10,fee:10}]}))).rejects.toThrow(/Fee/);
+    await expect(runWithTenant(1,() => validateDraft("receipt",{...base,feeAccountId:1,items:[{invoiceId:1,amount:10,fee:3}]}))).rejects.toThrow(/expense/);
+    expect(toolSchemas.create_receipt_draft.safeParse({customer_id:1,date:"2026-09-10",account_id:1,lines:[{invoice_id:1,amount:10,fee:3}],description:""}).success).toBe(true);
+  });
   it("converts receipts to existing human voucher payload with Chinese type", async () => {
     const body = await runWithTenant(1,() => validateDraft("receipt",{voucherType:"收款單",voucherDate:"2026-09-10",customerId:1,accountId:1,description:"test",items:[{invoiceId:1,amount:10}]}));
     expect(body.voucherType).toBe("收款單");
@@ -222,8 +232,9 @@ const enabled = process.env.MCP_TEST_PG_ROOT && process.env.MCP_TEST_PG_SOCKET;
   it("strictly validates generic draft types and normalizes existing create bodies", async () => {
     const items = [{itemId:1,quantity:2,rate:10}];
     await runWithTenant(1,async () => {
-      const invoice = await validateDraft("sales_invoice",{customerId:1,invoiceDate:"2026-09-10",items});
-      expect(CreateInvoiceBody.safeParse(invoice).success).toBe(true);
+      // 發票不能單獨開：沒有指定銷貨訂單的舊格式一律拒絕（2026-12-06）
+      await expect(validateDraft("sales_invoice",{customerId:1,invoiceDate:"2026-09-10",items})).rejects.toThrow();
+      await expect(validateDraft("sales_invoice",{salesOrderId:999999})).rejects.toThrow();
       const quotation = await validateDraft("quotation",{customerId:1,quotationDate:"2026-09-10",items});
       expect(quotation.items).toEqual([{name:"Item A",code:"ITEM-A",qty:2,unitPrice:10,amount:20}]);
       const request = await validateDraft("payment_request",{partyType:"Supplier",supplierId:1,requestDate:"2026-09-10",amount:10});

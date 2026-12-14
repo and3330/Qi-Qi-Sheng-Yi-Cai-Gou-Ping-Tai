@@ -65,7 +65,7 @@ invoices (id, invoice_number, invoice_type, customer_id, supplier_id, sales_orde
 vouchers (id, voucher_number, voucher_type, voucher_date, description, total_amount, customer_id, supplier_id, employee_id, project_id, department_id, items, created_at)
   -- voucher_type: Receipt（收款單）, Payment（付款單）, Journal（請款單）
   -- 「收了多少錢」查 Receipt、「付了多少錢」查 Payment，日期用 voucher_date
-  -- items 是 jsonb array；每筆可能帶 invoiceId（沖銷哪張發票）、salesOrderId（直接核對哪張銷貨單，例如訂金）或 purchaseOrderId（直接核對哪張採購單）
+  -- items 是 jsonb array；每筆可能帶 invoiceId（沖銷哪張發票）、salesOrderId（直接核對哪張銷貨單，例如訂金）、purchaseOrderId（直接核對哪張採購單）或 costOrderId（付款單：這一行的成本算到哪張銷貨單）
 invoice_settlements (id, voucher_id, payment_request_id, invoice_id, amount, created_at)
   -- 每一筆是「某張傳票或付款申請沖銷某張發票多少錢」
 payment_requests (id, request_number, invoice_id, party_type, customer_id, supplier_id, request_date, due_date, amount, status, payment_method, department_id, project_id, created_at)
@@ -130,4 +130,6 @@ assets (id, asset_number, name, category_id, status, purchase_date, purchase_cos
 
 export const AI_FORBIDDEN_TABLES = [
   "admin_users", "user_sessions", "api_keys", "audit_logs", "session", "sessions",
+  // 不受公司隔離保護的表，以及存放串接金鑰的表
+  "tenants", "credit_transactions", "account_recovery_tokens", "account_recovery_profiles", "tenant_integrations",
 ];

@@ -218,6 +218,8 @@ export interface InvoiceIssueOptions {
   taxId?: string;
   companyTitle?: string;
   salesAmount: number;
+  /** 稅別：沒給就是應稅 5%。免稅的訂單要開免稅發票，不能開成應稅 */
+  taxType?: "taxable" | "exempt";
   items: { name: string; count: number; unitPrice: number; amount: number }[];
 }
 
@@ -274,6 +276,8 @@ export async function issueInvoice(options: InvoiceIssueOptions, client?: EcpayC
   if (options.carrierType === "citizen_certificate" && !/^[A-Z]{2}\d{14}$/.test(options.carrierNum || "")) {
     return { success: false, message: "自然人憑證載具需為 2 碼大寫英文加 14 碼數字" };
   }
+  // 綠界稅別代碼：1 應稅、3 免稅（零稅率要另外填通關方式，這裡不開）
+  const ecpayTaxType = options.taxType === "exempt" ? "3" : "1";
   const carrierMap: Record<string, string> = { phone_barcode: "3", citizen_certificate: "2", ecpay_carrier: "1" };
   const carrierType = carrierMap[options.carrierType || ""] || "";
   const result = await request("/B2CInvoice/Issue", {
@@ -290,13 +294,13 @@ export async function issueInvoice(options: InvoiceIssueOptions, client?: EcpayC
     LoveCode: donation ? options.loveCode : "",
     CarrierType: carrierType,
     CarrierNum: carrierType === "1" ? "" : options.carrierNum || "",
-    TaxType: "1",
+    TaxType: ecpayTaxType,
     SalesAmount: options.salesAmount,
     InvoiceRemark: "",
     Items: options.items.map((item, index) => ({
       ItemSeq: index + 1, ItemName: (item.name || "商品").substring(0, 100),
       ItemCount: item.count, ItemWord: "式", ItemPrice: item.unitPrice,
-      ItemTaxType: "1", ItemAmount: item.amount,
+      ItemTaxType: ecpayTaxType, ItemAmount: item.amount,
     })),
     InvType: "07",
     vat: "1",

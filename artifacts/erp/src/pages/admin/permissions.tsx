@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/ui/password-input";
 import { useState, useEffect } from "react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Pencil, Trash2, Shield, ShieldCheck, Link2 } from "lucide-react";
+import { useAuth } from "@/contexts/auth-context";
+import { Pencil, Trash2, Shield, ShieldCheck, Link2, LogIn } from "lucide-react";
 import { adminApi, type AdminUser } from "@/lib/api";
 import { useListEmployees } from "@workspace/erp-api-client-react";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/roles";
@@ -23,8 +25,9 @@ export default function PermissionsPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<AdminUser | null>(null);
-  const [form, setForm] = useState({ username: "", password: "", displayName: "", role: "admin", employeeId: "" as string });
+  const [form, setForm] = useState({ username: "", password: "", displayName: "", role: "employee", employeeId: "" as string });
   const { toast } = useToast();
+  const { user: me } = useAuth();
   const { data: employees } = useListEmployees();
 
   const load = async () => {
@@ -40,7 +43,7 @@ export default function PermissionsPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ username: "", password: "", displayName: "", role: "admin", employeeId: "" });
+    setForm({ username: "", password: "", displayName: "", role: "employee", employeeId: "" });
     setDialogOpen(true);
   };
 
@@ -86,6 +89,18 @@ export default function PermissionsPage() {
       load();
     } catch (e: unknown) {
       toast({ title: "刪除失敗", description: e instanceof Error ? e.message : "未知錯誤", variant: "destructive" });
+    }
+  };
+
+  // 平台管理員直接用這位同事的身分看畫面，確認他的權限對不對
+  const handleImpersonate = async (u: AdminUser) => {
+    if (!confirm(`要登入「${u.displayName || u.username}」的帳號嗎？
+之後看到的畫面和能做的事都跟他一樣，做的任何修改也會算在他名下。看完請按畫面上方的「結束」。`)) return;
+    try {
+      await adminApi.impersonateUser(u.id);
+      window.location.assign(import.meta.env.BASE_URL);
+    } catch (e: unknown) {
+      toast({ title: "無法登入這個帳號", description: e instanceof Error ? e.message : "未知錯誤", variant: "destructive" });
     }
   };
 
@@ -168,6 +183,11 @@ export default function PermissionsPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
+                          {me?.role === "super_admin" && !me.impersonatedBy && u.id !== me.id && u.isActive && (
+                            <Button variant="outline" size="sm" className="mr-1 gap-1" onClick={() => handleImpersonate(u)} data-testid={`button-impersonate-${u.id}`}>
+                              <LogIn size={14} />登入這個員工帳號
+                            </Button>
+                          )}
                           <Button variant="ghost" size="icon" onClick={() => openEdit(u)}><Pencil size={16} /></Button>
                           <Button variant="ghost" size="icon" onClick={() => handleDelete(u.id)}><Trash2 size={16} className="text-destructive" /></Button>
                         </div>
@@ -224,9 +244,8 @@ export default function PermissionsPage() {
             </div>
             <div>
               <Label htmlFor="password">{editing ? "新密碼（留空則不變更）" : "密碼 *"}</Label>
-              <Input
+              <PasswordInput
                 id="password"
-                type="password"
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
                 placeholder={editing ? "留空則不變更" : "輸入密碼"}
@@ -262,7 +281,7 @@ export default function PermissionsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">未綁定</SelectItem>
-                  {(employees || []).map((e: any) => (
+                  {(employees || []).filter((e: any) => !e.status || e.status === "Active" || String(e.id) === String(form.employeeId)).map((e: any) => (
                     <SelectItem key={e.id} value={String(e.id)}>
                       {e.firstName}{e.lastName}（{e.employeeId}）
                     </SelectItem>

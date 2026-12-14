@@ -4,12 +4,12 @@ import { attendanceApi, attendanceRecordsApi, leavesApi, monthRange, taipeiToday
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { MapPin, LogIn, LogOut, ChevronLeft, ChevronRight, CheckCircle2, Clock, XCircle, AlertCircle, RefreshCw } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { MyPunchRequests, PunchRequestReview } from "@/components/hr/punch-requests";
 import { ROLE_EMPLOYEE } from "@/lib/roles";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { 
@@ -31,7 +31,6 @@ import {
 } from "date-fns";
 import { zhTW } from "date-fns/locale";
 
-import { LookupSelect } from "@/components/shared/lookup-select";
 type ShiftInfo = {
   name: string;
   startTime: string;
@@ -49,7 +48,7 @@ export default function ClockInPage() {
   const [selectedEmployee, setSelectedEmployee] = useState<string>("");
 
   useEffect(() => {
-    // 帳號有綁員工就預設替自己打卡（管理者還是可以改選別人）
+    // 打卡只能打自己的：帳號綁哪位員工就替那位打卡，不能改選別人
     if (user?.employeeId) setSelectedEmployee(String(user.employeeId));
   }, [user?.employeeId]);
 
@@ -248,21 +247,11 @@ export default function ClockInPage() {
 
   return (
     <div className="max-w-md mx-auto space-y-4 pb-12">
-      {/* Admin Employee Selector */}
-      {!isEmployee && (
-        <Card className="shadow-sm">
-          <CardContent className="p-4">
-            <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">選擇要打卡的員工</label>
-            <LookupSelect value={selectedEmployee} onValueChange={setSelectedEmployee}>
-              <SelectTrigger className="h-12"><SelectValue placeholder="請選擇員工" /></SelectTrigger>
-              <SelectContent>
-                {employees?.map((emp) => (
-                  <SelectItem key={emp.id} value={String(emp.id)}>
-                    {emp.employeeId} - {emp.firstName}{emp.lastName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </LookupSelect>
+      {/* 打卡只能打自己的；帳號沒綁員工就不能打卡 */}
+      {!user?.employeeId && (
+        <Card className="shadow-sm border-amber-300 bg-amber-50">
+          <CardContent className="p-4 text-sm text-amber-900">
+            這個帳號還沒有綁定員工，不能打卡。請管理員到「使用者管理」把帳號綁到你的員工資料。別人忘記打卡，請人資到「出勤紀錄」補登。
           </CardContent>
         </Card>
       )}
@@ -375,9 +364,9 @@ export default function ClockInPage() {
       {/* Calendar Area */}
       <Card className="shadow-sm">
         <CardHeader className="px-5 py-4 border-b flex flex-row items-center justify-between space-y-0">
-          <Button variant="ghost" size="icon" onClick={prevMonth} className="h-8 w-8 rounded-full"><ChevronLeft className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" onClick={prevMonth} aria-label="上個月" className="h-11 w-11 md:h-8 md:w-8 rounded-full"><ChevronLeft className="h-4 w-4" /></Button>
           <div className="font-bold text-base">{format(currentMonth, "yyyy 年 MM 月")}</div>
-          <Button variant="ghost" size="icon" onClick={nextMonth} className="h-8 w-8 rounded-full"><ChevronRight className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" onClick={nextMonth} aria-label="下個月" className="h-11 w-11 md:h-8 md:w-8 rounded-full"><ChevronRight className="h-4 w-4" /></Button>
         </CardHeader>
         <CardContent className="p-4">
           <div className="grid grid-cols-7 gap-1 mb-2 text-center">
@@ -491,6 +480,8 @@ export default function ClockInPage() {
           </div>
         </CardContent>
       </Card>
+      {user?.employeeId && <MyPunchRequests defaultDate={format(selectedDate, "yyyy-MM-dd")} />}
+      <PunchRequestReview />
     </div>
   );
 }

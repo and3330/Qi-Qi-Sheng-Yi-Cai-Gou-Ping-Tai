@@ -1,18 +1,19 @@
 import { Router, type IRouter } from "express";
-import { nextDocNumber } from "../lib/doc-number";
+import { nextDocNumber, retryOnDuplicateNumber } from "../lib/doc-number";
 import { desc, eq, and, sql } from "drizzle-orm";
 import { db, paymentRequestsTable, invoicesTable, invoiceSettlementsTable, customersTable, suppliersTable, activitiesTable, notificationsTable, journalEntriesTable, approvalRequestsTable } from "@workspace/erp-db";
 import { createApprovalRequest, approvalBlockReason } from "../utils/approval-helper";
 import { recomputeInvoices } from "../lib/invoice-sync";
 import { requireAuth } from "../middleware/require-auth";
 import { postAutoJournal, todayTaipei } from "../lib/inventory-journal";
-import { cashLineAccount, isRealDate, leafAccount, parseActualCash } from "../lib/cash-accounts";
+import { bankFeeLines, cashLineAccount, isRealDate, leafAccount, parseActualCash, parseBankFee } from "../lib/cash-accounts";
 import { partyLineText, requestLines } from "../lib/voucher-entry-text";
 import { approvalProgress, requestContent } from "./my-requests";
 import { documentAttachments, sendAttachment } from "../lib/document-attachments";
 import { registerChangeHandler, submitChangeRequest } from "../lib/change-requests";
 import { assertPeriodOpen } from "../lib/auto-journal";
 import { machineOnly } from "../lib/api-key-user";
+import { selfApprovalBlocked } from "../lib/self-approval";
 
 /** 誰可以做哪個動作：核准、駁回要主管以上；付款（會動到帳）只有財務 */
 const APPROVE_ROLES = ["owner", "admin", "finance_admin", "manager"];
@@ -21,6 +22,11 @@ function hasRole(req: any, roles: string[]): boolean {
   if (machineOnly(req)) return true;
   const role = req.session?.user?.role;
   return role === "super_admin" || roles.includes(role);
+}
+
+function isOwnRequest(req: any, requestedBy: string | null | undefined): boolean {
+  if (machineOnly(req)) return false;
+  return selfApprovalBlocked(req.session?.user?.role, req.session?.user?.username, requestedBy);
 }
 
 const router: IRouter = Router();
@@ -129,7 +135,7 @@ router.post("/payment-requests", async (req, res): Promise<void> => {
   const deferApproval = privileged && req.body.deferApproval === true;
   const requestedBy = onBehalfOf || (req as any).session?.user?.username || "API";
 
-  const [request] = await db.insert(paymentRequestsTable).values({
+  const [request] = await retryOnDuplicateNumber(async () => db.insert(paymentRequestsTable).values({
     requestNumber: await nextDocNumber(db, "payment_requests", "request_number", "PRQ", generatePRQNumber),
     invoiceId: invoiceId || null,
     partyType,
@@ -144,7 +150,7 @@ router.post("/payment-requests", async (req, res): Promise<void> => {
     bankAccount: bankAccount || null,
     remarks: remarks || null,
     requestedBy,
-  }).returning();
+  }).returning());
 
   const partyName = partyType === "Customer"
     ? (customerId ? (await db.select({ name: customersTable.name }).from(customersTable).where(eq(customersTable.id, customerId)))[0]?.name : null)
@@ -241,6 +247,10 @@ router.patch("/payment-requests/:id", async (req, res): Promise<void> => {
     if ((status === "Approved" || status === "Rejected") && !hasRole(req, APPROVE_ROLES)) {
       res.status(403).json({ error: "只有主管或財務可以核准、駁回付款申請" }); return;
     }
+    // 不能核准自己送的申請（申請和核准要是不同人）；老闆、管理員、平台管理員例外
+    if (status === "Approved" && isOwnRequest(req, existing.requestedBy)) {
+      res.status(403).json({ error: "不能核准自己送的付款申請，請由另一位主管或財務核准" }); return;
+    }
     if (status === "Paid" && !hasRole(req, PAY_ROLES)) {
       res.status(403).json({ error: "只有財務人員可以執行付款" }); return;
     }
@@ -326,6 +336,10 @@ router.patch("/payment-requests/:id", async (req, res): Promise<void> => {
         // 實際進出的台幣和帳上的應付（應收）不同（外幣貨款換匯去付）：差額記兌換損益。只有沖發票的付款才有
         const actualCash = parseActualCash(req.body?.actualCashAmount, existing.invoiceId ? amount : 0) ?? amount;
         const fx = Math.round((actualCash - amount) * 100) / 100;
+        // 銀行另外扣的手續費（公司負擔）：同一張傳票多記 借 銀行手續費／貸 付款帳戶。收款不適用
+        const bankFee = parseBankFee(req.body?.bankFee);
+        if (bankFee > 0 && isCustomer) throw new Error("收款不能填手續費；被扣的手續費請另外開傳票");
+        const feeLines = bankFeeLines(cashAccount, bankFee, row.requestNumber);
         // 付款多付、收款少收是損失；反過來是利益
         const loss = isCustomer ? -fx : fx;
         const fxLine = fx === 0 ? []
@@ -346,7 +360,7 @@ router.patch("/payment-requests/:id", async (req, res): Promise<void> => {
                 { ...counterLine, debit: line.amount, credit: 0, description: text },
                 { ...cashAccount, debit: 0, credit: line.amount, description: text },
               ];
-            })
+            }).concat(feeLines)
             : isCustomer
             ? [
               { ...cashAccount, debit: actualCash, credit: 0, description: `${row.requestNumber} 收款` },
@@ -357,6 +371,7 @@ router.patch("/payment-requests/:id", async (req, res): Promise<void> => {
               { ...counterLine, debit: amount, credit: 0, description: `${row.requestNumber} ${existing.invoiceId ? "沖銷應付" : "付款"}` },
               { ...cashAccount, debit: 0, credit: actualCash, description: `${row.requestNumber} 付款` },
               ...fxLine,
+              ...feeLines,
             ],
         });
       }
@@ -364,6 +379,18 @@ router.patch("/payment-requests/:id", async (req, res): Promise<void> => {
     });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "更新失敗" }); return;
+  }
+
+  // 讓申請人知道結果：核准、駁回、已付款都通知本人（自己處理自己的單就不用）
+  const outcome: Record<string, string> = { Approved: "已核准", Rejected: "已駁回", Paid: "已付款" };
+  const actor = (req as any).session?.user?.username;
+  if (status && outcome[status] && updated.requestedBy && updated.requestedBy !== "API" && updated.requestedBy !== actor) {
+    await db.insert(notificationsTable).values({
+      title: `付款申請${outcome[status]}`,
+      message: `${updated.requestNumber}（${Number(updated.amount).toLocaleString("en-US")} 元）${outcome[status]}`,
+      type: status === "Rejected" ? "warning" : "success",
+      module: "Accounting", documentType: "PaymentRequest", documentId: updated.id, recipient: updated.requestedBy,
+    }).catch(() => { /* 通知失敗不影響單據 */ });
   }
 
   res.json({ ...updated, amount: Number(updated.amount) });
@@ -414,7 +441,7 @@ router.post("/payment-requests/:id/void", async (req, res): Promise<void> => {
   }
 });
 
-/** 這張付款申請開出來的所有分錄：付款分錄、作廢沖銷分錄，以及有人在日記帳對它們按沖銷開的分錄 */
+/** 這張付款申請開出來的所有分錄：付款分錄、作廢沖銷分錄，以及有人在會計交易處理對它們按沖銷開的分錄 */
 async function requestEntries(executor: any, id: number) {
   const own = await executor.select().from(journalEntriesTable)
     .where(sql`${journalEntriesTable.entryNumber} LIKE ${"%-PQ" + id} OR ${journalEntriesTable.entryNumber} LIKE ${"%-PQV" + id}`);

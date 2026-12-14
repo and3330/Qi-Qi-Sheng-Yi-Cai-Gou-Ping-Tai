@@ -1,4 +1,5 @@
 import { sql, eq, and, ne, inArray } from "drizzle-orm";
+import { isTaxableOrder } from "./sales-order-tax";
 // Schema-only import (same table objects); callers pass the tenant transaction in.
 import { accountsTable, accountingSettingsTable, journalEntriesTable, invoicesTable, salesOrdersTable, purchaseOrdersTable, itemsTable } from "@workspace/erp-db/schema";
 import { autoEntryText, applyAutoText } from "./auto-entry-text";
@@ -37,6 +38,8 @@ const ACCOUNT_CANDIDATES: Record<string, string[]> = {
   "勞務收入": ["勞務收入", "服務收入", "銷貨收入", "營業收入", "銷售收入", "商品收入"],
   // 金流商（綠界、藍新…）撥款時先扣掉的手續費
   "金流手續費": ["金流手續費", "支付手續費(營)", "手續費(營)", "手續費", "銀行手續費", "其他費用"],
+  // 付款時銀行另外扣的匯費、跨行手續費（公司負擔）
+  "銀行手續費": ["銀行手續費", "手續費(營)", "手續費", "匯費", "支付手續費(營)", "其他費用"],
   "兌換利益": ["兌換利益", "兌換盈益", "外幣兌換利益"],
   "兌換損失": ["兌換損失", "外幣兌換損失"],
   // 製造與庫存調整：科目表沒有專用科目時退回存貨／銷貨成本，不讓單據卡住
@@ -202,13 +205,13 @@ async function invoiceInventorySplit(tx: any, inv: {
 }
 
 /**
- * 為銷貨/採購發票自動建立日記帳分錄，並回寫 invoices.journalEntryId。
+ * 為銷貨/採購發票自動建立會計交易分錄，並回寫 invoices.journalEntryId。
  * 銷貨：借 應收帳款 / 貸 銷貨收入、銷項稅額；採購：借 存貨（庫存品項）或 進貨（其他）、進項稅額 / 貸 應付帳款。
  * 其他發票類型（折讓單等）或金額為 0 時不產生分錄。金額以 TWD 本位（totalAmount × exchangeRate）。
  */
 /**
  * 發票屬於哪個專案、哪個部門：
- * 發票自己有記就用自己的；沒有的話沿用來源訂單（銷售訂單或採購訂單）的。
+ * 發票自己有記就用自己的；沒有的話沿用來源訂單（銷貨單或採購訂單）的。
  */
 export async function resolveInvoiceDimensions(tx: any, inv: { projectId?: number | null; salesOrderId?: number | null; purchaseOrderId?: number | null }): Promise<{ projectId: number | null; departmentId: number | null }> {
   let order: { projectId: number | null; departmentId: number | null } | undefined;
@@ -347,6 +350,7 @@ async function syncSalesOrderRevenueEntry(tx: any, orderId: number, opts?: { byp
     projectId: salesOrdersTable.projectId,
     items: salesOrdersTable.items,
     orderSource: salesOrdersTable.orderSource,
+    transactionType: salesOrdersTable.transactionType,
   }).from(salesOrdersTable).where(eq(salesOrdersTable.id, orderId)).for("update");
   if (!order) return null;
   // 舊系統搬來的歷史單：營收已經由舊系統的傳票入帳，這裡不再認列一次
@@ -386,7 +390,8 @@ async function syncSalesOrderRevenueEntry(tx: any, orderId: number, opts?: { byp
   if (!opts?.bypassLockDate) await assertPeriodOpen(tx, order.orderDate, "建立銷貨單自動分錄");
   // 訂單金額是含稅價：收入只認未稅的部分，稅額記到銷項稅額。
   // 原本整筆含稅金額都記成收入，要等開了發票才拆稅，同一張訂單的收入在開票前後會差 5%。
-  const orderNet = Math.round((uninvoiced / 1.05) * 100) / 100;
+  // 免稅、零稅率的單不拆稅；應稅的未稅額取整數元，和之後開出的發票一致
+  const orderNet = isTaxableOrder(order.transactionType) ? Math.round(uninvoiced / 1.05) : uninvoiced;
   const orderTax = Math.round((uninvoiced - orderNet) * 100) / 100;
   const lines = await resolveJournalLinesStrict(tx, [
     { accountName: "應收帳款", debit: uninvoiced, credit: 0, description: `${order.orderNumber} 銷貨（未開發票）` },

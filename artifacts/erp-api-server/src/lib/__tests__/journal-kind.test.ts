@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { splitDescription } from "../journal-kind";
 
-describe("日記帳說明拆成單號、客戶、摘要", () => {
+describe("會計交易處理說明拆成單號、客戶、摘要", () => {
   it("Ecount 搬來的分錄", () => {
     expect(splitDescription("Ecount 2026/11/13-1｜臺北市立大學附設實驗國民小學｜材料費用-魔術")).toEqual({
       sourceNumber: "2026/11/13-1", party: "臺北市立大學附設實驗國民小學", summary: "材料費用-魔術",

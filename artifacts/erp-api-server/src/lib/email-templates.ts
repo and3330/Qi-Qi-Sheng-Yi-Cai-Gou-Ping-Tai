@@ -86,7 +86,7 @@ export async function buildEmailDraft(docType: EmailDocType, docId: number, sett
     const { rows } = await tenantPool.query(
       `SELECT s.*, c.email AS customer_email, c.name AS cname FROM sales_orders s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = $1`, [docId]);
     const s = rows[0];
-    if (!s) throw new Error("找不到銷售訂單");
+    if (!s) throw new Error("找不到銷貨單");
     const name = s.cname || "客戶";
     const body = `
       <p>${esc(name)} 您好：</p>

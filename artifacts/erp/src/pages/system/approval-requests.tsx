@@ -195,6 +195,14 @@ export default function ApprovalRequests() {
   const search = useSearch();
   const [tab, setTab] = useState<Tab>("mine");
   const [openId, setOpenId] = useState<number | null>(null);
+  // 批量核准：只能勾「輪到我審」的單
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [bulkConfirm, setBulkConfirm] = useState(false);
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkDone, setBulkDone] = useState(0);
+  const [bulkFailed, setBulkFailed] = useState<Array<{ number: string; error: string }>>([]);
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
 
   const { data: requests = [], isLoading } = useQuery<any[]>({ queryKey: ["approval-requests"], queryFn: () => fetch(api("approval-requests")).then(r => r.json()) });
 
@@ -218,11 +226,33 @@ export default function ApprovalRequests() {
   }), [requests]);
   const rows = requests.filter(r => tab === "all" ? true : tab === "open" ? isOpen(r.status) : isOpen(r.status) && r.canDecide);
 
+  const canPick = (r: any) => isOpen(r.status) && r.canDecide;
+  const pickable = rows.filter(canPick);
+  const pickedRows = pickable.filter(r => picked.has(r.id));
+  const allPicked = pickable.length > 0 && pickedRows.length === pickable.length;
+  const togglePick = (id: number) => setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const toggleAll = () => setPicked(allPicked ? new Set() : new Set(pickable.map(r => r.id)));
+  /** 一筆一筆核准（每筆都走跟單筆一樣的檢查）；失敗的留在清單上並列出原因 */
+  const approvePicked = async () => {
+    const list = pickedRows;
+    setBulkRunning(true); setBulkDone(0); setBulkFailed([]);
+    const failed: Array<{ number: string; error: string }> = [];
+    let ok = 0;
+    for (const r of list) {
+      try { await decide(r.id, "Approved", ""); ok++; }
+      catch (e: any) { failed.push({ number: r.documentNumber || `#${r.id}`, error: e?.message || "審批失敗" }); }
+      setBulkDone(ok + failed.length);
+    }
+    setBulkRunning(false); setBulkConfirm(false); setBulkFailed(failed); setPicked(new Set());
+    queryClient.invalidateQueries({ queryKey: ["approval-requests"] });
+    toast(failed.length === 0 ? { title: `已核准 ${ok} 筆` } : { title: `已核准 ${ok} 筆，${failed.length} 筆沒有通過`, description: "沒通過的原因列在清單上方", variant: "destructive" });
+  };
+
   const summaryText = (r: any) => [r.summary?.party && `對象 ${r.summary.party}`, r.summary?.amount != null && money(r.summary.amount), r.summary?.project].filter(Boolean).join("・");
 
   return (
     <div className="space-y-5">
-      <PageHeader title="審批請求" description="點任何一筆就能看完整內容，在視窗裡直接核准或駁回。" />
+      <PageHeader title="審批請求" description="點任何一筆就能看完整內容，在視窗裡直接核准或駁回。也可以勾選多筆，一次核准。" />
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="審批篩選">
         {([["mine", "輪到我審", counts.mine], ["open", "全部待審", counts.open], ["all", "全部紀錄", counts.all]] as [Tab, string, number][]).map(([key, label, n]) => (
@@ -233,10 +263,40 @@ export default function ApprovalRequests() {
         ))}
       </div>
 
+      {pickable.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/30 px-3 py-2" data-testid="approval-bulk-bar">
+          <label className="flex min-h-11 items-center gap-2 text-sm md:min-h-0">
+            <input type="checkbox" className="h-4 w-4" checked={allPicked} onChange={toggleAll} data-testid="approval-pick-all" />
+            全選輪到我審的（{pickable.length}）
+          </label>
+          {pickedRows.length > 0 && (bulkConfirm ? (
+            <>
+              <span className="text-sm">{bulkRunning ? `處理中 ${bulkDone}/${pickedRows.length}…` : `確定核准這 ${pickedRows.length} 筆？核准後會直接生效。`}</span>
+              <Button size="sm" disabled={bulkRunning} onClick={approvePicked} data-testid="button-bulk-approve-confirm">確定核准</Button>
+              <Button size="sm" variant="outline" disabled={bulkRunning} onClick={() => setBulkConfirm(false)}>取消</Button>
+            </>
+          ) : (
+            <Button size="sm" onClick={() => setBulkConfirm(true)} data-testid="button-bulk-approve"><CheckCircle size={16} className="mr-1" />批量核准（{pickedRows.length}）</Button>
+          ))}
+          <span className="text-xs text-muted-foreground">要駁回或想先改內容的，請點進去單筆處理。</span>
+        </div>
+      )}
+      {bulkFailed.length > 0 && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm" role="alert" data-testid="approval-bulk-failed">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">{bulkFailed.length} 筆沒有通過，還留在清單上：</span>
+            <Button size="sm" variant="ghost" onClick={() => setBulkFailed([])}>知道了</Button>
+          </div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{bulkFailed.map(f => <li key={f.number}><span className="font-medium">{f.number}</span>：{f.error}</li>)}</ul>
+        </div>
+      )}
+
       {/* 手機：卡片 */}
       <div className="space-y-2 md:hidden">
         {rows.map(r => (
-          <button key={r.id} type="button" onClick={() => setOpenId(r.id)} className="w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
+          <div key={r.id} className="flex items-stretch gap-2">
+          {canPick(r) && <label className="flex w-11 shrink-0 items-center justify-center rounded-lg border bg-card"><input type="checkbox" className="h-5 w-5" aria-label={`勾選 ${r.documentNumber || r.id}`} checked={picked.has(r.id)} onChange={() => togglePick(r.id)} /></label>}
+          <button type="button" onClick={() => setOpenId(r.id)} className="w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium">{docTypeLabels[r.documentType] || r.documentType} {r.documentNumber}</span>
               <Badge variant={statusColors[r.status] as any}>{statusLabels[r.status] || r.status}</Badge>
@@ -244,6 +304,7 @@ export default function ApprovalRequests() {
             {summaryText(r) && <p className="mt-1 text-sm">{summaryText(r)}</p>}
             <p className="mt-1 text-xs text-muted-foreground">{r.requestedBy}・{new Date(r.createdAt).toLocaleDateString("zh-TW")}・第 {r.currentStep}/{r.totalSteps} 關 {r.currentStepLabel}</p>
           </button>
+          </div>
         ))}
         {!isLoading && rows.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">{tab === "mine" ? "目前沒有輪到你審的單" : "沒有資料"}</p>}
       </div>
@@ -254,6 +315,7 @@ export default function ApprovalRequests() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10 px-2"><input type="checkbox" className="h-4 w-4" aria-label="全選輪到我審的" disabled={pickable.length === 0} checked={allPicked} onChange={toggleAll} /></TableHead>
                 <TableHead>單據</TableHead>
                 <TableHead>內容</TableHead>
                 <TableHead>申請人</TableHead>
@@ -266,6 +328,7 @@ export default function ApprovalRequests() {
             <TableBody>
               {rows.map(r => (
                 <TableRow key={r.id} className="cursor-pointer" onClick={() => setOpenId(r.id)} data-testid={`approval-row-${r.id}`}>
+                  <TableCell className="px-2" onClick={e => e.stopPropagation()}>{canPick(r) && <input type="checkbox" className="h-4 w-4" aria-label={`勾選 ${r.documentNumber || r.id}`} checked={picked.has(r.id)} onChange={() => togglePick(r.id)} data-testid={`approval-pick-${r.id}`} />}</TableCell>
                   <TableCell className="whitespace-nowrap">
                     <div className="font-medium">{r.documentNumber || "-"}</div>
                     <div className="text-xs text-muted-foreground">{docTypeLabels[r.documentType] || r.documentType}</div>
@@ -281,7 +344,7 @@ export default function ApprovalRequests() {
                   <TableCell><ChevronRight size={16} className="text-muted-foreground" /></TableCell>
                 </TableRow>
               ))}
-              {!isLoading && rows.length === 0 && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{tab === "mine" ? "目前沒有輪到你審的單" : "沒有資料"}</TableCell></TableRow>}
+              {!isLoading && rows.length === 0 && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">{tab === "mine" ? "目前沒有輪到你審的單" : "沒有資料"}</TableCell></TableRow>}
             </TableBody>
           </Table>
         </CardContent>

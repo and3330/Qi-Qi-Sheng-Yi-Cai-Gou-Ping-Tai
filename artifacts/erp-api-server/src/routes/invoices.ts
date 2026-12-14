@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { taxFields } from "../lib/invoice-tax";
+import { invoiceTaxTypeOf } from "../lib/sales-order-tax";
 import { looseSqlMatch } from "../lib/loose-match";
 import { autoEntryText, applyAutoText } from "../lib/auto-entry-text";
 import { todayTaipei } from "../lib/inventory-journal";
@@ -101,21 +103,6 @@ async function finalizeEcpayInvoiceVoid(
 }
 
 const TAX_TYPES = ["taxable", "zero_rated", "exempt", "unclassified"] as const;
-
-function taxFields(total: number, exchangeRate: number, taxType: string, taxRate: number, taxIncluded: boolean) {
-  const totalTwdInput = total * exchangeRate;
-  if (taxType !== "taxable") {
-    return { totalAmount: total, netAmount: Math.round(totalTwdInput * 100) / 100, taxAmount: 0 };
-  }
-  if (taxIncluded) {
-    const totalTwd = Math.round(totalTwdInput * 100) / 100;
-    const netAmount = Math.round((totalTwd / (1 + taxRate / 100)) * 100) / 100;
-    return { totalAmount: total, netAmount, taxAmount: Math.round((totalTwd - netAmount) * 100) / 100 };
-  }
-  const netAmount = Math.round(totalTwdInput * 100) / 100;
-  const taxAmount = Math.round(netAmount * taxRate) / 100;
-  return { totalAmount: (netAmount + taxAmount) / exchangeRate, netAmount, taxAmount };
-}
 
 type TaxInputBody = {
   taxType?: typeof TAX_TYPES[number];
@@ -387,8 +374,9 @@ router.post("/sales-orders/:id/invoices", async (req, res): Promise<void> => {
       const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const invoiceNumber = `SINV-${lockedOrder.orderNumber}-${String(Date.now()).slice(-6)}`;
 
-      // 內銷預設 5% 營業稅（含稅），拆出未稅與稅額供自動分錄入銷項稅額
-      const tax = taxFields(totalAmount, 1, "taxable", 5, true);
+      // 稅別跟著銷貨單的交易類型：應稅 5%（含稅）要拆出未稅與稅額；免稅、零稅率不拆稅
+      const orderTaxType = invoiceTaxTypeOf(lockedOrder.transactionType);
+      const tax = taxFields(totalAmount, 1, orderTaxType, orderTaxType === "taxable" ? 5 : 0, true);
       const [createdRow] = await tx.insert(invoicesTable).values({
         invoiceNumber,
         invoiceType: "Sales",
@@ -398,8 +386,8 @@ router.post("/sales-orders/:id/invoices", async (req, res): Promise<void> => {
         status: "Unpaid",
         totalAmount: String(totalAmount),
         outstandingAmount: String(totalAmount),
-        taxType: "taxable",
-        taxRate: "5",
+        taxType: orderTaxType,
+        taxRate: orderTaxType === "taxable" ? "5" : "0",
         netAmount: String(tax.netAmount),
         taxAmount: String(tax.taxAmount),
         items: itemEntries,
@@ -464,8 +452,12 @@ router.post("/delivery-notes/:id/invoices", async (req, res): Promise<void> => {
   let inv;
   try {
     inv = await db.transaction(async (tx) => {
-      // 內銷預設 5% 營業稅（含稅），拆出未稅與稅額供自動分錄入銷項稅額
-      const tax = taxFields(totalAmount, 1, "taxable", 5, true);
+      // 稅別跟著來源銷貨單的交易類型；沒有來源銷貨單當作應稅 5%（含稅）
+      const [sourceOrder] = dn.salesOrderId
+        ? await tx.select({ transactionType: salesOrdersTable.transactionType }).from(salesOrdersTable).where(eq(salesOrdersTable.id, dn.salesOrderId))
+        : [];
+      const orderTaxType = invoiceTaxTypeOf(sourceOrder?.transactionType);
+      const tax = taxFields(totalAmount, 1, orderTaxType, orderTaxType === "taxable" ? 5 : 0, true);
       const [createdRow] = await tx.insert(invoicesTable).values({
         invoiceNumber: `SINV-${dn.noteNumber}-${String(Date.now()).slice(-6)}`,
         invoiceType: "Sales",
@@ -476,8 +468,8 @@ router.post("/delivery-notes/:id/invoices", async (req, res): Promise<void> => {
         status: "Unpaid",
         totalAmount: String(Math.round(totalAmount * 100) / 100),
         outstandingAmount: String(Math.round(totalAmount * 100) / 100),
-        taxType: "taxable",
-        taxRate: "5",
+        taxType: orderTaxType,
+        taxRate: orderTaxType === "taxable" ? "5" : "0",
         netAmount: String(tax.netAmount),
         taxAmount: String(tax.taxAmount),
         items: itemEntries,
@@ -1114,6 +1106,12 @@ router.post("/sales-orders/:id/issue-ecpay-invoice", requireInvoicePermission("i
     return;
   }
 
+  // 發票稅別跟著銷貨單的交易類型走：免稅的單開免稅發票；零稅率要填通關方式，系統還不能開
+  if (order.transactionType === "零稅率") {
+    res.status(400).json({ error: "這張銷貨單是零稅率。零稅率發票要填通關方式，系統目前不能開，請到綠界後台開立，或先把交易類型改成正確的類型" }); return;
+  }
+  const exemptOrder = order.transactionType === "免稅";
+
   const tenantId = reqTenantId(req);
   const requestInput = {
     invoiceType: invoiceType as "personal" | "company" | "donation",
@@ -1128,6 +1126,8 @@ router.post("/sales-orders/:id/issue-ecpay-invoice", requireInvoicePermission("i
     companyTitle: String(companyTitle || ""),
     salesAmount,
     items,
+    // 應稅是預設，不寫進去，這樣舊的開票請求比對不會受影響
+    ...(exemptOrder ? { taxType: "exempt" as const } : {}),
   };
   const payloadHash = crypto.createHash("sha256").update(JSON.stringify(requestInput)).digest("hex");
   const relateNumber = `T${tenantId}K${crypto.createHash("sha256").update(`${tenantId}:${issueKey}`).digest("hex").slice(0, 20)}`;
@@ -1239,6 +1239,7 @@ router.post("/sales-orders/:id/issue-ecpay-invoice", requireInvoicePermission("i
         companyTitle: payload.companyTitle,
         salesAmount: payload.salesAmount,
         items: payload.items,
+        taxType: (payload as { taxType?: "exempt" }).taxType,
       });
     } else {
       [operation] = await db.select().from(ecpayInvoiceIssueRequestsTable)
@@ -1327,7 +1328,8 @@ router.post("/sales-orders/:id/issue-ecpay-invoice", requireInvoicePermission("i
         orderNumber: string;
       };
       await assertPeriodOpen(tx, payload.invoiceDate, "開立綠界發票");
-      const tax = taxFields(payload.salesAmount, 1, "taxable", 5, true);
+      const issuedTaxType = (payload as { taxType?: "exempt" }).taxType === "exempt" ? "exempt" : "taxable";
+      const tax = taxFields(payload.salesAmount, 1, issuedTaxType, issuedTaxType === "exempt" ? 0 : 5, true);
       const [createdRow] = await tx.insert(invoicesTable).values({
         invoiceNumber: result.invoiceNumber!,
         invoiceType: "Sales",
@@ -1337,8 +1339,8 @@ router.post("/sales-orders/:id/issue-ecpay-invoice", requireInvoicePermission("i
         status: "Unpaid",
         totalAmount: String(payload.salesAmount),
         outstandingAmount: String(payload.salesAmount),
-        taxType: "taxable",
-        taxRate: "5",
+        taxType: issuedTaxType,
+        taxRate: issuedTaxType === "exempt" ? "0" : "5",
         netAmount: String(tax.netAmount),
         taxAmount: String(tax.taxAmount),
         items: payload.items,

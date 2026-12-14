@@ -79,7 +79,7 @@ export const HEALTH_CHECKS: CheckDef[] = [
     detail: "移動平均成本與進價皆為 0，無法計入存貨價值。",
   },
   {
-    id: "so_no_customer", title: "銷售訂單缺少客戶", domain: "銷售", severity: "warning",
+    id: "so_no_customer", title: "銷貨單缺少客戶", domain: "銷售", severity: "warning",
     scanSql: `SELECT COUNT(*)::int AS n FROM sales_orders WHERE status NOT IN ('Cancelled','Draft')`,
     failSql: `SELECT order_number AS label FROM sales_orders WHERE status NOT IN ('Cancelled','Draft') AND customer_id IS NULL`,
     detail: "無法歸屬客戶的訂單。",
@@ -106,7 +106,7 @@ const TABLES: Array<{ table: string; label: string; dateCol: string }> = [
   { table: "journal_entries", label: "會計分錄", dateCol: "entry_date" },
   { table: "invoices", label: "發票", dateCol: "invoice_date" },
   { table: "vouchers", label: "收付款傳票", dateCol: "voucher_date" },
-  { table: "sales_orders", label: "銷售訂單", dateCol: "order_date" },
+  { table: "sales_orders", label: "銷貨單", dateCol: "order_date" },
   { table: "quotations", label: "報價單", dateCol: "quotation_date" },
   { table: "sales_returns", label: "銷貨退回", dateCol: "return_date" },
   { table: "items", label: "料件", dateCol: "updated_at::date::text" },

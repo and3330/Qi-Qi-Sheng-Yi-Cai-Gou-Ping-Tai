@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { nextDocNumber } from "../lib/doc-number";
+import { nextDocNumber, retryOnDuplicateNumber } from "../lib/doc-number";
 import { eq, desc, sql, and, gte, lte } from "drizzle-orm";
 import { db, journalEntriesTable, accountsTable, activitiesTable, projectsTable, departmentsTable } from "@workspace/erp-db";
 import { journalKindSql, splitDescription, JOURNAL_KINDS, JOURNAL_KIND_LABELS, type JournalKind } from "../lib/journal-kind";
@@ -147,7 +147,7 @@ router.post("/journal-entries", async (req, res): Promise<void> => {
 
   if (!isRealDate(parsed.data.entryDate)) { res.status(400).json({ error: "請填寫正確的分錄日期" }); return; }
   if (!parsed.data.lines || parsed.data.lines.length < 2) {
-    res.status(400).json({ error: "日記帳分錄至少需要兩行（借方與貸方）" }); return;
+    res.status(400).json({ error: "會計交易分錄至少需要兩行（借方與貸方）" }); return;
   }
 
   let totalDebit = 0;
@@ -197,12 +197,12 @@ router.post("/journal-entries", async (req, res): Promise<void> => {
   }
 
   try {
-    await assertPeriodOpen(db, parsed.data.entryDate, "新增日記帳分錄");
+    await assertPeriodOpen(db, parsed.data.entryDate, "新增會計交易分錄");
   } catch (err: any) {
     res.status(400).json({ error: err.message }); return;
   }
 
-  const [entry] = await db.insert(journalEntriesTable).values({
+  const [entry] = await retryOnDuplicateNumber(async () => db.insert(journalEntriesTable).values({
     entryNumber: await nextDocNumber(db, "journal_entries", "entry_number", "JE", generateEntryNumber, parsed.data.entryDate),
     entryDate: parsed.data.entryDate,
     description: parsed.data.description,
@@ -215,10 +215,10 @@ router.post("/journal-entries", async (req, res): Promise<void> => {
     isInternalTransfer,
     transferFromDepartmentId: isInternalTransfer ? transferFromDepartmentId : null,
     transferToDepartmentId: isInternalTransfer ? transferToDepartmentId : null,
-  }).returning();
+  }).returning());
 
   await db.insert(activitiesTable).values({
-    type: "create", title: "日記帳分錄",
+    type: "create", title: "會計交易分錄",
     description: `${entry.entryNumber} - 借方: $${totalDebit.toFixed(2)}`,
     module: "Accounting",
   });
@@ -384,7 +384,7 @@ router.post("/journal-entries/opening", async (req, res): Promise<void> => {
   const total = round2(lines.reduce((s, l) => s + l.debit, 0));
   try {
     const entry = await db.transaction(async (tx) => {
-      if (await activeOpeningEntry(tx)) throw new Error("已經開過帳了。要重新輸入，請先到日記帳把原本的開帳分錄沖銷");
+      if (await activeOpeningEntry(tx)) throw new Error("已經開過帳了。要重新輸入，請先到會計交易處理把原本的開帳分錄沖銷");
       await assertPeriodOpen(tx, date, "輸入期初餘額");
       const [created] = await tx.insert(journalEntriesTable).values({
         entryNumber: OPENING_PREFIX + date.replace(/-/g, "") + "-" + String(Date.now()).slice(-4),
@@ -471,7 +471,7 @@ router.post("/journal-entries/:id/reverse", async (req, res): Promise<void> => {
       if (original.status === "Reversed") throw new Error("這筆分錄已經沖銷過了");
       if (original.status === "Draft") throw new Error("草稿分錄尚未入帳，不需要沖銷");
       // 作廢、沖銷產生的分錄（說明開頭是「沖銷 」或「作廢」）本身就是沖銷，不能再沖
-      if (String(original.description || "").startsWith("沖銷 ") || String(original.description || "").startsWith("作廢")) {
+      if (String(original.description || "").startsWith("沖銷 ") || String(original.description || "").startsWith("作廢") || String(original.description || "").startsWith("修改沖回")) {
         throw new Error("這筆本身就是沖銷分錄，不能再沖銷");
       }
       const [voucher] = await tx.select({ voucherNumber: vouchersTable.voucherNumber }).from(vouchersTable).where(eq(vouchersTable.journalEntryId, id));
@@ -616,7 +616,7 @@ async function checkEntryEdit(raw: any): Promise<{ error: string } | { value: En
   const entryDate = String(raw?.entryDate ?? "");
   if (!isRealDate(entryDate)) return { error: "請填寫正確的分錄日期" };
   const rawLines: any[] = Array.isArray(raw?.lines) ? raw.lines : [];
-  if (rawLines.length < 2) return { error: "日記帳分錄至少需要兩行（借方與貸方）" };
+  if (rawLines.length < 2) return { error: "會計交易分錄至少需要兩行（借方與貸方）" };
   const accounts = await getTenantAccounts();
   let totalDebit = 0, totalCredit = 0, touchesIncomeOrExpense = false;
   const lines: any[] = [];
@@ -660,7 +660,7 @@ function entryAsEdit(e: any): EntryEdit {
 /** 能不能改：收付款單開的到原單改；系統自動產生的到原單；已沖銷的要整組刪掉重做 */
 async function editBlock(e: any): Promise<string | null> {
   if (e.status === "Reversed") return "這筆已經沖銷過了，不能再改；要改請整組（原分錄＋沖銷分錄）申請刪除後重開";
-  if (reversalOriginalId(e.entryNumber) || String(e.description || "").startsWith("作廢")) return "沖銷、作廢產生的分錄不能改";
+  if (reversalOriginalId(e.entryNumber) || /^(作廢|修改沖回)/.test(String(e.description || ""))) return "沖銷、作廢產生的分錄不能改";
   const voucher = await voucherOfEntry(db, e.id);
   if (voucher) return `這筆分錄是 ${voucher} 開出來的，請到那張單修改`;
   const source = await sourceOfEntry(e.entryNumber);

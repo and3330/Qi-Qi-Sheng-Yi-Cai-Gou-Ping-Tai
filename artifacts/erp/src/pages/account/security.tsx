@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/ui/password-input";
 import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { CheckCircle2, Eye, EyeOff, Loader2, Mail, ShieldCheck } from "lucide-react";
@@ -185,7 +186,7 @@ export default function AccountSecurityPage() {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>目前密碼</FormLabel>
-                    <FormControl><Input {...field} type="password" autoComplete="current-password" data-testid="input-recovery-current-password" /></FormControl>
+                    <FormControl><PasswordInput {...field} autoComplete="current-password" data-testid="input-recovery-current-password" /></FormControl>
                     <FormDescription>為保護帳號，設定或更換信箱時需再次輸入密碼。</FormDescription>
                     <FormMessage />
                   </FormItem>

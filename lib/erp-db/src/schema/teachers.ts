@@ -20,6 +20,8 @@ export const teachersTable = pgTable("teachers", {
   bankAccountName: text("bank_account_name"),
   bankAccountNumber: text("bank_account_number"),
   bankBranch: text("bank_branch"),
+  /** 銀行通匯代碼 7 碼（銀行 3 碼＋分行 4 碼），網銀整批付款檔要用 */
+  bankCode: text("bank_code"),
   otherPositions: text("other_positions"),
   referrer: text("referrer"),
   teachingExperience: text("teaching_experience"),

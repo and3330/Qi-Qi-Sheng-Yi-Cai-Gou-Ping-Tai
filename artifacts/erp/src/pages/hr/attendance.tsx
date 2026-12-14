@@ -14,6 +14,12 @@ import { LookupSelect } from "@/components/shared/lookup-select";
 import { useToast } from "@/hooks/use-toast";
 import { attendanceApi, attendanceRecordsApi, ATTENDANCE_STATUS_LABEL, monthRange, taipeiToday, type AttendanceRecord } from "@/lib/api";
 import { ClipboardPen, Pencil, MapPin } from "lucide-react";
+import { post } from "@/lib/call";
+import { PunchRequestReview } from "@/components/hr/punch-requests";
+
+/** 後端另外回傳的欄位：日別、可換補休的加班分鐘數、目前選的是加班費還是補休 */
+type OvertimeInfo = { dayType?: string; dayTypeLabel?: string; overtimeMinutes?: number; overtimeChoice?: string };
+const minutesText = (minutes: number) => `${Math.floor(minutes / 60)} 時${minutes % 60 > 0 ? ` ${minutes % 60} 分` : ""}`;
 
 type MonthlyRow = {
   id?: number; employeeId: number; employeeCode: string; employeeName: string;
@@ -50,6 +56,26 @@ export default function AttendancePage() {
   const hasProblem = (r: AttendanceRecord) => missingCheckout(r) || r.lateMinutes > 0 || r.earlyLeaveMinutes > 0 || r.status === "Absent";
   const rows = (records || []).filter(r => !onlyProblems || hasProblem(r));
 
+  // 加班要領加班費還是換補休（勞基法第 32-1 條，依員工意願）
+  const [choosing, setChoosing] = useState<number | null>(null);
+  const setOvertimeChoice = async (r: AttendanceRecord & OvertimeInfo, choice: "pay" | "comp") => {
+    const text = choice === "comp"
+      ? `把 ${r.employeeName} ${r.date} 的加班 ${minutesText(r.overtimeMinutes || 0)} 換成補休？
+
+換補休後這一天不發加班費，1 小時換 1 小時；到期或離職沒休完，會照加班當天的標準折發工資。請確認這是員工本人的意願。`
+      : `把 ${r.employeeName} ${r.date} 的補休改回領加班費？`;
+    if (!window.confirm(text)) return;
+    setChoosing(r.id);
+    try {
+      await post(`attendance/${r.id}/overtime-choice`, { choice }, "PUT");
+      toast({ title: choice === "comp" ? "已換成補休" : "已改回領加班費" });
+      queryClient.invalidateQueries({ queryKey: ["/attendance"] });
+      queryClient.invalidateQueries({ queryKey: ["/leaves/balance"] });
+    } catch (e: any) {
+      toast({ title: "沒有成功", description: e?.message, variant: "destructive" });
+    } finally { setChoosing(null); }
+  };
+
   const save = async () => {
     if (!editing) return;
     setSaving(true);
@@ -73,6 +99,7 @@ export default function AttendancePage() {
         description="每日打卡、月結與補登更正"
         action={<Button onClick={() => setEditing({ record: null, employeeId: "", date: today, checkIn: "09:00", checkOut: "18:00", reason: "" })}><ClipboardPen className="h-4 w-4 mr-2" />補登打卡</Button>}
       />
+      <PunchRequestReview />
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant={view === "daily" ? "default" : "outline"} onClick={() => setView("daily")}>每日紀錄</Button>
         <Button size="sm" variant={view === "monthly" ? "default" : "outline"} onClick={() => setView("monthly")}>月結檢視</Button>
@@ -105,9 +132,31 @@ export default function AttendancePage() {
                     const parts = [
                       r.lateMinutes > 0 ? `遲到 ${r.lateMinutes} 分` : null,
                       r.earlyLeaveMinutes > 0 ? `早退 ${r.earlyLeaveMinutes} 分` : null,
-                      r.overtimeHours > 0 ? `加班 ${r.overtimeHours.toFixed(1)} 時` : null,
                     ].filter(Boolean);
                     return parts.length > 0 ? parts.join("、") : "—";
+                  },
+                },
+                {
+                  header: "加班",
+                  accessor: (row: AttendanceRecord) => {
+                    const r = row as AttendanceRecord & OvertimeInfo;
+                    const minutes = r.overtimeMinutes ?? Math.round((r.overtimeHours || 0) * 60);
+                    const offDay = r.dayType && r.dayType !== "workday";
+                    if (minutes <= 0 && !(offDay && r.checkOut)) return "—";
+                    const comp = r.overtimeChoice === "comp";
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {offDay && <Badge variant="outline">{r.dayTypeLabel}出勤</Badge>}
+                        {minutes > 0 && <span>{minutesText(minutes)}</span>}
+                        {minutes > 0 && r.checkOut && (
+                          <Button size="sm" variant={comp ? "secondary" : "ghost"} className="h-7 px-2 text-xs" disabled={choosing === r.id}
+                            title={comp ? "目前換成補休，按一下改回領加班費" : "目前領加班費，按一下換成補休"}
+                            onClick={() => setOvertimeChoice(r, comp ? "pay" : "comp")}>
+                            {comp ? "補休" : "加班費"}
+                          </Button>
+                        )}
+                      </div>
+                    );
                   },
                 },
                 {
@@ -116,7 +165,13 @@ export default function AttendancePage() {
                     const names = [...new Set([r.checkInLocationName, r.checkOutLocationName].filter(Boolean))];
                     const raw = [r.checkInLocation, r.checkOutLocation].filter(Boolean).join(" / ");
                     if (names.length === 0 && !raw) return "—";
-                    return <span title={raw} className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5" />{names.join(" / ") || "已定位"}</span>;
+                    const nfc = r.checkInMethod === "nfc" || r.checkOutMethod === "nfc";
+                    return (
+                      <span title={raw} className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5" />{names.join(" / ") || "已定位"}
+                        {nfc && <Badge variant="outline" className="ml-1 text-[10px] px-1 py-0" title="碰 NFC 貼紙打卡">NFC</Badge>}
+                      </span>
+                    );
                   },
                   className: "hidden lg:table-cell",
                 },
@@ -183,7 +238,7 @@ export default function AttendancePage() {
                     <LookupSelect value={editing.employeeId} onValueChange={(v) => setEditing({ ...editing, employeeId: v })}>
                       <SelectTrigger><SelectValue placeholder="請選擇員工" /></SelectTrigger>
                       <SelectContent>
-                        {employees?.map((e: any) => <SelectItem key={e.id} value={String(e.id)}>{e.employeeId} - {e.firstName}{e.lastName}</SelectItem>)}
+                        {employees?.map((e: any) => <SelectItem key={e.id} value={String(e.id)}>{e.employeeId} - {e.firstName}{e.lastName}{e.status && e.status !== "Active" ? "（已離職）" : ""}</SelectItem>)}
                       </SelectContent>
                     </LookupSelect>
                   </div>
@@ -195,7 +250,7 @@ export default function AttendancePage() {
                 <div className="space-y-1.5"><Label>下班時間</Label><Input type="time" value={editing.checkOut} onChange={e => setEditing({ ...editing, checkOut: e.target.value })} /></div>
               </div>
               <div className="space-y-1.5"><Label>原因</Label><Input value={editing.reason} onChange={e => setEditing({ ...editing, reason: e.target.value })} placeholder="例如：忘記打下班卡，主管確認 18:00 離開" /></div>
-              <p className="text-xs text-muted-foreground">遲到、工時、加班會依班別重新計算；原本的時間與經手人會留在備註。</p>
+              <p className="text-xs text-muted-foreground">遲到、工時、加班會依班別重新計算（加班照實際分鐘數）；原本的時間與經手人會留在備註。</p>
             </div>
           )}
       </DocWindow>

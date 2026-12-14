@@ -125,19 +125,51 @@ export default function MySpacePage() {
 
       <Card>
         <CardHeader><CardTitle className="text-base">我的薪資單</CardTitle></CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
-          <DataTable
-            isLoading={false}
-            data={slips}
-            columns={[
-              { header: "年月", accessor: (r: any) => `${r.year}/${String(r.month).padStart(2, "0")}` },
-              { header: "本薪", accessor: (r: any) => Number(r.baseSalary).toLocaleString() },
-              { header: "加班費", accessor: (r: any) => Number(r.overtimePay || 0).toLocaleString(), className: "hidden sm:table-cell" },
-              { header: "應發", accessor: (r: any) => Number(r.grossSalary).toLocaleString(), className: "hidden sm:table-cell" },
-              { header: "實發", accessor: (r: any) => <span className="font-semibold">{Number(r.netSalary ?? r.netPay ?? 0).toLocaleString()}</span> },
-              { header: "狀態", accessor: (r: any) => <Badge variant={r.status === "Paid" ? "default" : "secondary"}>{r.status === "Paid" ? "已發放" : r.status === "Approved" ? "已核准" : "草稿"}</Badge> },
-            ]}
-          />
+        <CardContent className="space-y-3">
+          {slips.length === 0 && <p className="text-sm text-muted-foreground">還沒有已確認的薪資單。人資確認後會出現在這裡。</p>}
+          {slips.map((r: any) => {
+            const money = (n: unknown) => Number(n || 0).toLocaleString();
+            const status = String(r.status || "").toLowerCase();
+            const added = (r.components || []).filter((c: any) => c.kind !== "deduction");
+            const deducted = (r.components || []).filter((c: any) => c.kind === "deduction");
+            const row = (label: string, value: unknown, minus = false) => (
+              <div className="flex justify-between gap-3 py-0.5"><span className="text-muted-foreground">{label}</span><span className="tabular-nums">{minus ? "-" : ""}{money(value)}</span></div>
+            );
+            return (
+              <details key={r.id} className="rounded-lg border" data-testid={`my-slip-${r.id}`}>
+                <summary className="flex cursor-pointer items-center justify-between gap-3 p-3">
+                  <span className="font-medium">{r.year}/{String(r.month).padStart(2, "0")}</span>
+                  <span className="flex items-center gap-2">
+                    <Badge variant={status === "paid" ? "default" : "secondary"}>{status === "paid" ? "已發放" : "已確認，待發放"}</Badge>
+                    <span className="font-semibold tabular-nums">實發 {money(r.netSalary ?? r.netPay)}</span>
+                  </span>
+                </summary>
+                <div className="border-t p-3 text-sm space-y-3">
+                  <div>
+                    <div className="mb-1 font-medium">應發項目</div>
+                    {row("本薪", r.baseSalary)}
+                    {Number(r.overtimePay) > 0 && row("加班費", r.overtimePay)}
+                    {added.map((c: any, i: number) => <div key={i}>{row(c.name, c.amount)}</div>)}
+                    {Number(r.attendanceDeduction) > 0 && row("出勤扣款（遲到、缺勤、無薪假）", r.attendanceDeduction, true)}
+                    <div className="mt-1 border-t pt-1 font-medium">{row("應發合計", r.grossSalary)}</div>
+                  </div>
+                  <div>
+                    <div className="mb-1 font-medium">扣除項目</div>
+                    {row(`勞保自付（投保級距 ${money(r.laborInsuranceBracket)}）`, r.laborInsuranceEmployee, true)}
+                    {row(`健保自付（投保級距 ${money(r.healthInsuranceBracket)}${Number(r.healthInsuranceDependents) > 0 ? `、眷屬 ${r.healthInsuranceDependents} 人` : ""}）`, r.healthInsuranceEmployee, true)}
+                    {Number(r.pensionEmployeeSelf) > 0 && row(`勞退自提 ${r.pensionEmployeeSelfRate}%`, r.pensionEmployeeSelf, true)}
+                    {deducted.map((c: any, i: number) => <div key={i}>{row(c.name, c.amount, true)}</div>)}
+                    <div className="mt-1 border-t pt-1 font-medium">{row("扣除合計", r.totalDeductions, true)}</div>
+                  </div>
+                  <div className="flex justify-between gap-3 border-t pt-2 text-base font-semibold"><span>實發金額</span><span className="tabular-nums">{money(r.netSalary ?? r.netPay)}</span></div>
+                  <div className="rounded bg-muted p-2 text-xs text-muted-foreground">
+                    公司另外替你負擔：勞保 {money(r.laborInsuranceEmployer)}、健保 {money(r.healthInsuranceEmployer)}、勞退提繳 {money(r.pensionEmployer)}（不從薪水扣）
+                    {r.attendanceSummary && <div className="mt-1">本月出勤 {r.attendanceSummary.presentDays} 天、請假 {r.attendanceSummary.leaveDays} 天、遲到 {r.attendanceSummary.lateCount} 次、加班 {r.attendanceSummary.totalOvertimeHours} 小時</div>}
+                  </div>
+                </div>
+              </details>
+            );
+          })}
         </CardContent>
       </Card>
     </div>

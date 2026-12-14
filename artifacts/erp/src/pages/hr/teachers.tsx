@@ -12,6 +12,8 @@ import { Plus, Pencil, Trash2, Search, Eye, GraduationCap, Users, UserCheck, Use
 import { useBatchSelection } from "@/hooks/use-batch-selection";
 import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
+import { IctaTeacherSyncButton } from "@/components/hr/icta-teacher-sync";
+import { TeacherRosterImportButton } from "@/components/hr/teacher-roster-import";
 
 const BASE_URL = import.meta.env.BASE_URL;
 const api = (path: string) => {
@@ -24,7 +26,7 @@ type Teacher = {
   phone: string; email: string; skills: string; address: string;
   registeredAddress: string; idNumber: string; dateOfBirth: string;
   bankName: string; bankAccountName: string; bankAccountNumber: string;
-  bankBranch: string; otherPositions: string; referrer: string;
+  bankBranch: string; bankCode?: string | null; otherPositions: string; referrer: string;
   teachingExperience: string; preferredArea: string; notes: string;
   status: string; createdAt: string;
 };
@@ -33,7 +35,7 @@ type TeacherForm = {
   teacherId: string; name: string; position: string; phone: string;
   email: string; skills: string; address: string; registeredAddress: string;
   idNumber: string; dateOfBirth: string; bankName: string;
-  bankAccountName: string; bankAccountNumber: string; bankBranch: string;
+  bankAccountName: string; bankAccountNumber: string; bankBranch: string; bankCode: string;
   otherPositions: string; referrer: string; teachingExperience: string;
   preferredArea: string; notes: string; status: string;
 };
@@ -41,7 +43,7 @@ type TeacherForm = {
 const emptyForm: TeacherForm = {
   teacherId: "", name: "", position: "", phone: "", email: "", skills: "",
   address: "", registeredAddress: "", idNumber: "", dateOfBirth: "",
-  bankName: "", bankAccountName: "", bankAccountNumber: "", bankBranch: "",
+  bankName: "", bankAccountName: "", bankAccountNumber: "", bankBranch: "", bankCode: "",
   otherPositions: "", referrer: "", teachingExperience: "", preferredArea: "",
   notes: "", status: "Active",
 };
@@ -106,7 +108,7 @@ export default function TeachersPage() {
       address: t.address || "", registeredAddress: t.registeredAddress || "",
       idNumber: t.idNumber || "", dateOfBirth: t.dateOfBirth || "",
       bankName: t.bankName || "", bankAccountName: t.bankAccountName || "",
-      bankAccountNumber: t.bankAccountNumber || "", bankBranch: t.bankBranch || "",
+      bankAccountNumber: t.bankAccountNumber || "", bankBranch: t.bankBranch || "", bankCode: t.bankCode || "",
       otherPositions: t.otherPositions || "", referrer: t.referrer || "",
       teachingExperience: t.teachingExperience || "", preferredArea: t.preferredArea || "",
       notes: t.notes || "", status: t.status,
@@ -169,6 +171,8 @@ export default function TeachersPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="老師管理" description={`共 ${teachers.length} 位老師 / 人員`}>
+        <IctaTeacherSyncButton />
+        <TeacherRosterImportButton />
         <Button onClick={openCreate}><Plus size={16} className="mr-1" />新增老師</Button>
       </PageHeader>
 
@@ -312,6 +316,7 @@ export default function TeachersPage() {
                 ["戶頭名稱", detailTeacher.bankAccountName],
                 ["銀行帳號", detailTeacher.bankAccountNumber],
                 ["分行", detailTeacher.bankBranch],
+                ["銀行通匯代碼", detailTeacher.bankCode],
                 ["其他職位", detailTeacher.otherPositions],
                 ["推薦人", detailTeacher.referrer],
               ]} />
@@ -367,6 +372,7 @@ export default function TeachersPage() {
             <div><Label>戶頭名稱</Label><Input value={form.bankAccountName} onChange={e => setForm(p => ({ ...p, bankAccountName: e.target.value }))} /></div>
             <div><Label>銀行帳號</Label><Input value={form.bankAccountNumber} onChange={e => setForm(p => ({ ...p, bankAccountNumber: e.target.value }))} /></div>
             <div><Label>分行</Label><Input value={form.bankBranch} onChange={e => setForm(p => ({ ...p, bankBranch: e.target.value }))} /></div>
+            <div className="col-span-2"><Label htmlFor="teacher-bank-code">銀行通匯代碼（7 碼）</Label><Input id="teacher-bank-code" inputMode="numeric" maxLength={7} placeholder="銀行 3 碼＋分行 4 碼，例如 0130017" value={form.bankCode} onChange={e => setForm(p => ({ ...p, bankCode: e.target.value }))} /><p className="text-xs text-muted-foreground mt-1">匯出網銀整批付款檔要用，沒填的人不會進檔案。</p></div>
             <div className="col-span-2"><Label>其他配合職位</Label><Input value={form.otherPositions} onChange={e => setForm(p => ({ ...p, otherPositions: e.target.value }))} /></div>
             <div><Label>推薦人</Label><Input value={form.referrer} onChange={e => setForm(p => ({ ...p, referrer: e.target.value }))} /></div>
             <div className="col-span-2"><Label>教學經歷</Label><textarea className="w-full border rounded-md px-3 py-2 text-sm min-h-[80px]" value={form.teachingExperience} onChange={e => setForm(p => ({ ...p, teachingExperience: e.target.value }))} /></div>

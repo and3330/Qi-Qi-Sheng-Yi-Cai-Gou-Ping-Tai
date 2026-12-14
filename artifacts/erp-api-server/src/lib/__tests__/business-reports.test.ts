@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { flattenLines, type BookAccount, type BookEntry } from "../account-books";
 import {
   accountDailyChanges, accountingSummary, accountPartyBalances, partyTransactions, balanceAging, cashFlowSummary, fundMovements, fundStatus,
-  monthlyPartyTotals, monthlyProfitLoss, vatBook, voucherTotals,
+  monthlyPartyTotals, monthlyProfitLoss, vatBook, voucherTotals, effectiveVoucherEntries,
 } from "../business-reports";
 
 const acc = (id: number, accountNumber: string, accountName: string, accountType: string, extra: Partial<BookAccount> = {}): BookAccount =>
@@ -107,6 +107,14 @@ describe("business reports", () => {
     expect(r[0]).toMatchObject({ fundAccount: "國泰", account: "應收帳款", party: "甲公司", amount: 1050, fee: 30 });
     const p = voucherTotals(entries, map, "payment", fund, "2026-10-01", "2026-10-31", noDim);
     expect(p.map(x => [x.account, x.amount])).toEqual([["應付帳款", 210]]);
+  });
+
+  it("收付款單合計只算有效的：已沖銷的原分錄和沖銷分錄都不列", () => {
+    const list = [
+      { id: 1, description: "代課費" }, { id: 2, description: "修改沖回 代課費（摘要打錯）" }, { id: 3, description: "代課費" },
+      { id: 4, description: "作廢 貨款" }, { id: 5, description: "沖銷 JE-1" }, { id: 6, description: null },
+    ];
+    expect(effectiveVoucherEntries(list, new Set([1])).map(e => e.id)).toEqual([3, 6]);
   });
 
   it("VAT book separates sales and purchase with invoice numbers", () => {

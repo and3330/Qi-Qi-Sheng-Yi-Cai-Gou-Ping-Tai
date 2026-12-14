@@ -14,6 +14,7 @@ import { CustomerRemarkHint } from "@/components/shared/customer-remark-hint";
 import { appendToDocumentRemarks } from "@/lib/customer-remarks";
 import { templateDefaults, templateAppliesTo, suggestTemplateForGroups, withoutLegacyFields } from "@/lib/template-fields";
 import { selectClass, todayText } from "@/lib/call";
+import { isTaxableOrder, orderTaxSummary } from "@/lib/sales-order-tax";
 
 /**
  * 銷貨單的「同一個畫面」（老闆 2026-11-16：一種單據只有一個表單，全系統共用）。
@@ -68,6 +69,8 @@ export type SalesOrderForm = {
   courseStartDate: string; courseEndDate: string; caseTime: string;
   teacherCode: string; teacherFeePerSession: string; teacherMaterialFeeMethod: string;
   coursePeriod: string; warehouseCode: string; transactionType: string;
+  /** 單價含不含稅：true＝稅內（單價已含稅）、false＝稅外（單價未稅，另加 5%） */
+  taxIncluded: boolean;
   dateDetails: string; remarks: string;
   templateId: string; orderSource: string;
   /** 模板自訂欄位目前填的值（一律用文字，存檔時再照欄位型別轉） */
@@ -84,15 +87,17 @@ const emptyForm = (): SalesOrderForm => ({
   template: "", label: "", handlerId: "", classWeeks: "",
   courseStartDate: "", courseEndDate: "", caseTime: "",
   teacherCode: "", teacherFeePerSession: "", teacherMaterialFeeMethod: "不需要",
-  coursePeriod: "", warehouseCode: "", transactionType: "營業稅",
+  coursePeriod: "", warehouseCode: "", transactionType: "營業稅", taxIncluded: true,
   dateDetails: "", remarks: "",
   templateId: "", orderSource: "manual", extraFields: {},
   registrants: [],
   invoiceTaxId: "", invoiceTitle: "",
 });
 
-const linesOf = (items: unknown): Line[] => Array.isArray(items) && items.length > 0
-  ? items.map((it: any) => ({ itemId: it.itemId ?? null, code: it.code || "", itemName: it.itemName || it.name || "", quantity: Number(it.quantity) || 1, unit: it.unit || "個", rate: Number(it.rate) || 0, amount: Number(it.amount) || 0, summary: it.summary || "" }))
+/** untaxed＝這張單是稅外：表單上的單價用當初輸入的未稅單價（存起來的 rate 是含稅價），小計也用未稅的 */
+const linesOf = (items: unknown, untaxed = false): Line[] => Array.isArray(items) && items.length > 0
+  ? items.map((it: any) => untaxed && it.untaxedRate != null && Number.isFinite(Number(it.untaxedRate))
+    ? { ...it, rate: Number(it.untaxedRate), amount: (Number(it.quantity) || 1) * Number(it.untaxedRate) } : it).map((it: any) => ({ itemId: it.itemId ?? null, code: it.code || "", itemName: it.itemName || it.name || "", quantity: Number(it.quantity) || 1, unit: it.unit || "個", rate: Number(it.rate) || 0, amount: Number(it.amount) || 0, summary: it.summary || "" }))
   : [emptyLine()];
 /** 模板欄位裡看得懂的值（文字、數字）；歷史標記（legacy…）和系統自己放的資料不給改 */
 const scalarExtras = (extra: unknown): Record<string, string> => Object.fromEntries(
@@ -110,7 +115,7 @@ function formFromOrder(o: any): SalesOrderForm {
     orderDate: o.orderDate || "", deliveryDate: o.deliveryDate || "",
     totalAmount: String(o.totalAmount || 0), status: o.status || "Draft",
     departmentId: o.departmentId ? String(o.departmentId) : "", projectId: o.projectId ? String(o.projectId) : "",
-    items: linesOf(o.items),
+    items: linesOf(o.items, o.taxIncluded === false),
     template: "", label: o.label || "", handlerId: o.handlerId ? String(o.handlerId) : "",
     classWeeks: o.classWeeks ? String(o.classWeeks) : "",
     courseStartDate: o.courseStartDate || "", courseEndDate: o.courseEndDate || "",
@@ -119,6 +124,7 @@ function formFromOrder(o: any): SalesOrderForm {
     teacherMaterialFeeMethod: o.teacherMaterialFeeMethod || (full ? "不需要" : ""),
     coursePeriod: o.coursePeriod || "", warehouseCode: o.warehouseCode || "",
     transactionType: o.transactionType || (full ? "營業稅" : ""),
+    taxIncluded: o.taxIncluded !== false,
     dateDetails: o.dateDetails || "", remarks: o.remarks || "",
     templateId: o.templateId ? String(o.templateId) : "",
     orderSource: o.orderSource || "manual",
@@ -193,6 +199,10 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
   const lockedTitle = mode === "legacy" ? "歷史單的這個欄位不能改（帳已經入過了）" : "這張單已經成立，這個欄位要退回草稿才能改";
   const lock = (field: string) => (can(field) ? {} : { disabled: true, title: lockedTitle });
   const set = <K extends keyof SalesOrderForm>(key: K, value: SalesOrderForm[K]) => setForm(p => ({ ...p, [key]: value }));
+  // 營業稅：免稅、零稅率不算；稅內的單價已含稅，稅外的單價未稅、另加 5%
+  const taxable = isTaxableOrder(form.transactionType);
+  const taxSummary = orderTaxSummary(form.items, { taxable, taxIncluded: form.taxIncluded });
+  const priceLabel = taxable ? (form.taxIncluded ? "（含稅）" : "（未稅）") : "";
 
   // 下拉選單要用的主檔：打開時讀一次；有任何一項讀失敗，下次打開（或幾秒後）會再讀，不會一直空著
   useEffect(() => {
@@ -431,6 +441,7 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
       teacherFeePerSession: f.teacherFeePerSession === "" ? null : Number(f.teacherFeePerSession),
       teacherMaterialFeeMethod: f.teacherMaterialFeeMethod,
       coursePeriod: f.coursePeriod, warehouseCode: f.warehouseCode, transactionType: f.transactionType,
+      taxIncluded: f.taxIncluded,
       dateDetails: f.dateDetails, remarks: f.remarks,
       invoiceTaxId: f.invoiceTaxId?.trim() || null,
       invoiceTitle: f.invoiceTitle?.trim() || null,
@@ -635,7 +646,7 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
             <div><Label>承辦人</Label>
               <LookupSelect className={selectClass} value={form.handlerId} onChange={e => set("handlerId", e.target.value)} {...lock("handlerId")}>
                 <option value="">請選擇</option>
-                {employees.map((e: any) => <option key={e.id} value={e.id}>{empName(e)}{e.status && e.status !== "Active" ? "（已離職）" : ""}</option>)}
+                {employees.filter((e: any) => !e.status || e.status === "Active" || String(e.id) === String(form.handlerId)).map((e: any) => <option key={e.id} value={e.id}>{empName(e)}{e.status && e.status !== "Active" ? "（已離職）" : ""}</option>)}
               </LookupSelect>
               {!form.handlerId && order?.extraFields?.legacyStaff && <p className="mt-1 text-xs text-muted-foreground">舊系統的承辦人：{order.extraFields.legacyStaff}</p>}
             </div>
@@ -742,12 +753,19 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3 border-t pt-4 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 border-t pt-4 md:grid-cols-5">
             <div><Label htmlFor="so-edit-tax-type">交易類型</Label>
               <select id="so-edit-tax-type" className={selectClass} value={form.transactionType} onChange={e => set("transactionType", e.target.value)} {...lock("transactionType")}>
                 {!form.transactionType && <option value="">（未填）</option>}
                 {TRANSACTION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                 {form.transactionType && !TRANSACTION_TYPES.includes(form.transactionType) && <option value={form.transactionType}>{form.transactionType}</option>}
+              </select>
+            </div>
+            <div><Label htmlFor="so-edit-tax-mode">單價含稅</Label>
+              <select id="so-edit-tax-mode" className={selectClass} value={form.taxIncluded ? "in" : "out"} onChange={e => set("taxIncluded", e.target.value === "in")}
+                data-testid="select-tax-mode" {...(can("taxIncluded") && taxable ? {} : { disabled: true, title: taxable ? lockedTitle : "免稅和零稅率不算營業稅" })}>
+                <option value="in">稅內（單價已含稅）</option>
+                <option value="out">稅外（單價未稅，另加 5%）</option>
               </select>
             </div>
             <div><Label htmlFor="so-edit-delivery">預計交貨日{star("deliveryDate")}</Label><Input id="so-edit-delivery" type="date" value={form.deliveryDate} onChange={e => set("deliveryDate", e.target.value)} {...lock("deliveryDate")} /></div>
@@ -782,7 +800,7 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-muted-foreground">項目 {idx + 1}</span>
                       {can("items") && form.items.length > 1 && (
-                        <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)} aria-label={`刪除項目 ${idx + 1}`}><Trash2 size={14} /></Button>
+                        <Button variant="ghost" size="sm" className="h-11 w-11 md:h-7 md:w-7 p-0 text-red-500" onClick={() => removeItem(idx)} aria-label={`刪除項目 ${idx + 1}`}><Trash2 size={14} /></Button>
                       )}
                     </div>
                     <SearchableSelect value={item.code || ""} onValueChange={(code) => handleItemCodeChange(idx, code)} options={itemOptions} placeholder="選擇品項編號" searchPlaceholder="輸入編號或名稱搜尋..." emptyText="找不到品項" disabled={!can("items")} />
@@ -790,7 +808,7 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
                     <div className="grid grid-cols-3 gap-2">
                       <div><Label className="text-xs text-muted-foreground">數量</Label><Input type="number" min={1} value={item.quantity} onChange={e => updateItem(idx, "quantity", Number(e.target.value))} /></div>
                       <div><Label className="text-xs text-muted-foreground">單位</Label><Input value={item.unit || ""} onChange={e => updateItem(idx, "unit", e.target.value)} /></div>
-                      <div><Label className="text-xs text-muted-foreground">單價</Label><Input type="number" min={0} value={item.rate} onChange={e => updateItem(idx, "rate", Number(e.target.value))} /></div>
+                      <div><Label className="text-xs text-muted-foreground">單價{priceLabel}</Label><Input type="number" min={0} value={item.rate} onChange={e => updateItem(idx, "rate", Number(e.target.value))} /></div>
                     </div>
                     {can("items") && priceMeta[idx]?.source && <div className="text-[11px] text-muted-foreground">{priceMeta[idx].source}</div>}
                     {lineWarnings[idx] && <div className="text-xs font-medium text-amber-700">{lineWarnings[idx]}</div>}
@@ -808,7 +826,7 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
                       <th className="min-w-[140px] px-2 py-2 text-left font-medium">品項名稱</th>
                       <th className="w-32 px-2 py-2 text-left font-medium">數量</th>
                       <th className="w-24 px-2 py-2 text-left font-medium">單位</th>
-                      <th className="w-40 px-2 py-2 text-left font-medium">單價</th>
+                      <th className="w-40 px-2 py-2 text-left font-medium">單價{priceLabel}</th>
                       <th className="w-32 px-2 py-2 text-right font-medium">小計</th>
                       <th className="w-40 px-2 py-2 text-left font-medium">摘要（備註）</th>
                       <th className="w-10"></th>
@@ -832,7 +850,7 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
                         <td className="px-1.5 py-1.5"><Input placeholder="摘要／備註" value={item.summary || ""} onChange={e => updateItem(idx, "summary", e.target.value)} className="h-10 px-2 text-base" /></td>
                         <td className="px-1 py-1.5">
                           {can("items") && form.items.length > 1 && (
-                            <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-red-500" onClick={() => removeItem(idx)} aria-label={`刪除項目 ${idx + 1}`}><Trash2 size={14} /></Button>
+                            <Button variant="ghost" size="sm" className="h-11 w-11 md:h-7 md:w-7 p-0 text-red-500" onClick={() => removeItem(idx)} aria-label={`刪除項目 ${idx + 1}`}><Trash2 size={14} /></Button>
                           )}
                         </td>
                       </tr>
@@ -840,7 +858,16 @@ export function SalesOrderFormDialog({ open, onOpenChange, order, initial, focus
                   </tbody>
                 </table>
               </div>
-              <div className="mt-2 text-right font-bold">合計：${Number(form.totalAmount).toLocaleString()}</div>
+              {!full ? (
+                <div className="mt-2 text-right font-bold">合計：${Number(form.totalAmount).toLocaleString()}</div>
+              ) : taxable ? (
+                <div className="mt-2 text-right" data-testid="order-tax-summary">
+                  <div className="text-sm text-muted-foreground">未稅 ${taxSummary.net.toLocaleString()}　營業稅 ${taxSummary.tax.toLocaleString()}</div>
+                  <div className="font-bold">含稅總額：${taxSummary.total.toLocaleString()}</div>
+                </div>
+              ) : (
+                <div className="mt-2 text-right font-bold">合計：${taxSummary.total.toLocaleString()}（{form.transactionType}，不算營業稅）</div>
+              )}
             </fieldset>
           </div>
 

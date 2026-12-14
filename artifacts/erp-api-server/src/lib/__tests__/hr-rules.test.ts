@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addMonths, annualLeaveDaysForYears, computeCheckout, countLeaveDays, currentAnnualLeavePeriod,
   isDateString, lateMinutesFor, leaveLimitProblem, nextAnnualLeaveGrant, seniorityText, summarizeMonth,
+  BEREAVEMENT_RELATIONS, bereavementProblem, leaveHoursProblem, sickLeaveCapProblem,
 } from "../hr-rules";
 
 const DAY_SHIFT = { startTime: "09:00", endTime: "18:00", breakStart: "12:00", breakEnd: "13:00", workingHours: "8" };
@@ -91,14 +92,16 @@ describe("打卡計算", () => {
     expect(lateMinutesFor(DAY_SHIFT, "08:40")).toBe(0);
   });
 
-  it("下班算工時、早退、加班（半小時為單位）", () => {
-    expect(computeCheckout(DAY_SHIFT, "09:00", "18:00")).toEqual({ workingHours: 8, overtimeHours: 0, earlyLeaveMinutes: 0 });
+  it("下班算工時、早退、加班（照實際分鐘數，不捨去）", () => {
+    expect(computeCheckout(DAY_SHIFT, "09:00", "18:00")).toEqual({ workingHours: 8, overtimeMinutes: 0, overtimeHours: 0, earlyLeaveMinutes: 0 });
     expect(computeCheckout(DAY_SHIFT, "09:00", "17:30")).toMatchObject({ workingHours: 7.5, earlyLeaveMinutes: 30 });
-    expect(computeCheckout(DAY_SHIFT, "09:00", "20:50")).toMatchObject({ workingHours: 10.83, overtimeHours: 2.5 });
+    // 加班 2 小時 50 分：原本捨去成 2.5 小時，現在是 170 分鐘
+    expect(computeCheckout(DAY_SHIFT, "09:00", "20:50")).toMatchObject({ workingHours: 10.83, overtimeMinutes: 170, overtimeHours: 2.83 });
+    expect(computeCheckout(DAY_SHIFT, "09:00", "18:20")).toMatchObject({ overtimeMinutes: 20, overtimeHours: 0.33 });
   });
 
   it("跨夜班過了午夜才下班", () => {
-    expect(computeCheckout(NIGHT_SHIFT, "22:00", "06:00")).toEqual({ workingHours: 7, overtimeHours: 0, earlyLeaveMinutes: 0 });
+    expect(computeCheckout(NIGHT_SHIFT, "22:00", "06:00")).toEqual({ workingHours: 7, overtimeMinutes: 0, overtimeHours: 0, earlyLeaveMinutes: 0 });
     expect(lateMinutesFor(NIGHT_SHIFT, "22:20")).toBe(20);
   });
 });
@@ -141,5 +144,72 @@ describe("月出勤彙總", () => {
     expect(s.leaveDays).toBe(4); // 特休跨月，只算 11/30 這一天
     expect(s.unpaidLeaveDays).toBe(2.5);
     expect(s.missingCheckoutDays).toBe(1);
+  });
+
+  it("病假全年 30 天內折半，超過的部分不給工資", () => {
+    const leaves = [{ leaveType: "Sick Leave", fromDate: "2026-11-02", toDate: "2026-11-06", totalDays: 5 }];
+    const base = { year: 2026, month: 11, today: "2026-12-01", records: [], approvedLeaves: leaves };
+    expect(summarizeMonth(base).unpaidLeaveDays).toBe(2.5);
+    // 今年已經請了 28 天：這 5 天只有前 2 天折半，後 3 天不給工資
+    expect(summarizeMonth({ ...base, sickDaysBeforeMonth: 28 }).unpaidLeaveDays).toBe(4);
+    expect(summarizeMonth({ ...base, sickDaysBeforeMonth: 30 }).unpaidLeaveDays).toBe(5);
+  });
+
+  it("以小時請的假照 1/8 天計", () => {
+    const s = summarizeMonth({
+      year: 2026, month: 11, today: "2026-12-01", records: [],
+      approvedLeaves: [{ leaveType: "Casual Leave", fromDate: "2026-11-03", toDate: "2026-11-03", totalDays: 0.375 }],
+    });
+    expect(s.leaveDays).toBe(0.375);
+    expect(s.unpaidLeaveDays).toBe(0.375);
+  });
+});
+
+describe("以小時請假、喪假、病假上限", () => {
+  it("可以用小時請的假別：1 小時 = 0.125 天，只能請單一天", () => {
+    expect(countLeaveDays({ leaveType: "Casual Leave", fromDate: "2026-11-03", toDate: "2026-11-03", hours: 3 })).toBe(0.375);
+    expect(leaveHoursProblem({ leaveType: "Casual Leave", fromDate: "2026-11-03", toDate: "2026-11-03", hours: 3 })).toBeNull();
+    expect(leaveHoursProblem({ leaveType: "Comp Leave", fromDate: "2026-11-03", toDate: "2026-11-03", hours: 1 })).toBeNull();
+    expect(leaveHoursProblem({ leaveType: "Marriage Leave", fromDate: "2026-11-03", toDate: "2026-11-03", hours: 3 })).toContain("不能用小時請");
+    expect(leaveHoursProblem({ leaveType: "Sick Leave", fromDate: "2026-11-03", toDate: "2026-11-04", hours: 3 })).toContain("單一天");
+    expect(leaveHoursProblem({ leaveType: "Sick Leave", fromDate: "2026-11-03", toDate: "2026-11-03", hours: 9 })).toContain("1 到 8");
+    expect(leaveHoursProblem({ leaveType: "Sick Leave", fromDate: "2026-11-03", toDate: "2026-11-03", hours: 1.5 })).toContain("整數");
+  });
+
+  it("以小時請的事假也會累計到一年 14 天的上限", () => {
+    const existing = [{ leaveType: "Casual Leave", fromDate: "2026-03-02", toDate: "2026-03-19", totalDays: 13.875 }];
+    expect(leaveLimitProblem({ leaveType: "Casual Leave", fromDate: "2026-11-03", requestedDays: 0.125, existing: [{ ...existing[0], fromDate: "2026-03-02", toDate: "2026-03-02" }] })).toBeNull();
+    expect(leaveLimitProblem({ leaveType: "Casual Leave", fromDate: "2026-11-03", requestedDays: 0.25, existing: [{ ...existing[0], fromDate: "2026-03-02", toDate: "2026-03-02" }] })).toContain("14 天");
+  });
+
+  it("喪假依親屬關係 8、6、3 天", () => {
+    const days = (code: string) => BEREAVEMENT_RELATIONS.find(r => r.code === code)?.days;
+    expect([days("parent"), days("spouse")]).toEqual([8, 8]);
+    expect([days("grandparent"), days("child"), days("spouse_parent")]).toEqual([6, 6, 6]);
+    expect([days("great_grandparent"), days("sibling"), days("spouse_grandparent")]).toEqual([3, 3, 3]);
+    expect(bereavementProblem({ relation: undefined, fromDate: "2026-11-03", requestedDays: 1, existing: [] })).toContain("親屬關係");
+    expect(bereavementProblem({ relation: "sibling", fromDate: "2026-11-03", requestedDays: 3, existing: [] })).toBeNull();
+    expect(bereavementProblem({ relation: "sibling", fromDate: "2026-11-03", requestedDays: 4, existing: [] })).toContain("最多 3 天");
+    // 百日內分次請：同一種關係合計
+    const existing = [{ leaveType: "Bereavement Leave", relation: "parent", fromDate: "2026-10-20", toDate: "2026-10-26", totalDays: 5 }];
+    expect(bereavementProblem({ relation: "parent", fromDate: "2026-11-03", requestedDays: 3, existing })).toBeNull();
+    expect(bereavementProblem({ relation: "parent", fromDate: "2026-11-03", requestedDays: 4, existing })).toContain("剩 3 天");
+    // 別種關係不互相影響
+    expect(bereavementProblem({ relation: "grandparent", fromDate: "2026-11-03", requestedDays: 6, existing })).toBeNull();
+  });
+
+  it("住院病假兩年內合計一年，和未住院病假合計也不超過一年", () => {
+    const hospital = (from: string, to: string, days: number) => ({ leaveType: "Hospitalized Sick Leave", fromDate: from, toDate: to, totalDays: days });
+    expect(sickLeaveCapProblem({ leaveType: "Hospitalized Sick Leave", fromDate: "2026-11-03", requestedDays: 10, existing: [] })).toBeNull();
+    // 兩年內的每一張都是單日紀錄的寫法（totalDays 直接是天數）
+    const many = [{ ...hospital("2026-01-05", "2026-01-05", 360) }];
+    expect(sickLeaveCapProblem({ leaveType: "Hospitalized Sick Leave", fromDate: "2026-11-03", requestedDays: 5, existing: many })).toBeNull();
+    expect(sickLeaveCapProblem({ leaveType: "Hospitalized Sick Leave", fromDate: "2026-11-03", requestedDays: 6, existing: many })).toContain("住院病假兩年內");
+    // 未住院病假也算進合計
+    expect(sickLeaveCapProblem({ leaveType: "Sick Leave", fromDate: "2026-11-03", requestedDays: 6, existing: many })).toContain("合計");
+    // 兩年以前的不算
+    const old = [{ ...hospital("2024-01-05", "2024-01-05", 360) }];
+    expect(sickLeaveCapProblem({ leaveType: "Hospitalized Sick Leave", fromDate: "2026-11-03", requestedDays: 300, existing: old })).toBeNull();
+    expect(sickLeaveCapProblem({ leaveType: "Casual Leave", fromDate: "2026-11-03", requestedDays: 999, existing: many })).toBeNull();
   });
 });

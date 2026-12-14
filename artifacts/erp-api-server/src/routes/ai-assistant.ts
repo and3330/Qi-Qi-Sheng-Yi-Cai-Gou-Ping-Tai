@@ -1,13 +1,15 @@
 import { Router, type IRouter } from "express";
+import { enforceLimit, validateSelectOnly } from "../lib/ai-sql-guard";
 import { todayTaipei } from "../lib/inventory-journal";
 import { db, pool, currentTenantClient, customersTable, projectsTable, itemsTable } from "@workspace/erp-db";
 import { requireRole } from "../middleware/require-auth";
-import { AI_SCHEMA_PROMPT, AI_FORBIDDEN_TABLES } from "../lib/ai-schema";
+import { AI_SCHEMA_PROMPT } from "../lib/ai-schema";
 import { resolveAiProvider, temperatureParam } from "../lib/ai-provider";
 import { aiFetch } from "../lib/ai-client";
 
 const router: IRouter = Router();
-router.use("/ai", requireRole("owner", "admin", "accountant"));
+// 只管自己這幾個路徑：以前寫成 /ai 整段，會連帶擋掉別的 AI 功能（例如經理用的銀行配對、單據辨識）（2026-12-06）
+router.use(["/ai/document-draft", "/ai/customer-draft", "/ai/ask"], requireRole("owner", "admin", "finance_admin", "accountant"));
 
 // 供應商與模型由環境設定決定（見 lib/ai-provider.ts）
 const PROVIDERS = { strong: resolveAiProvider("strong"), small: resolveAiProvider("small") };
@@ -57,44 +59,6 @@ async function chatText(messages: ChatMsg[]): Promise<string> {
   }
   const json: any = await res.json();
   return json.choices?.[0]?.message?.content || "";
-}
-
-// SQL 安全驗證：必須是純粹的 SELECT 語句
-function validateSelectOnly(sql: string): { ok: true } | { ok: false; reason: string } {
-  let s = sql.trim();
-  if (s.endsWith(";")) s = s.slice(0, -1).trim();
-  if (s.includes(";")) return { ok: false, reason: "不允許多個 SQL 敘述" };
-  if (!/^(select|with)\s/i.test(s)) return { ok: false, reason: "只允許 SELECT / WITH 查詢" };
-
-  const forbidden = [
-    "insert", "update", "delete", "drop", "truncate", "alter", "create",
-    "grant", "revoke", "copy", "call", "execute", "merge", "vacuum",
-    "reindex", "comment", "lock", "do", "analyze", "checkpoint", "begin",
-    "commit", "rollback", "savepoint", "set", "reset", "discard", "show",
-    "listen", "notify", "unlisten", "load", "cluster", "refresh",
-  ];
-  const lc = s.toLowerCase();
-  for (const kw of forbidden) {
-    const re = new RegExp(`\\b${kw}\\b`, "i");
-    if (re.test(lc)) return { ok: false, reason: `不允許關鍵字：${kw.toUpperCase()}` };
-  }
-  for (const t of AI_FORBIDDEN_TABLES) {
-    const re = new RegExp(`\\b${t}\\b`, "i");
-    if (re.test(lc)) return { ok: false, reason: `不允許查詢資料表：${t}` };
-  }
-  if (/\b(pg_catalog|pg_user|pg_shadow|pg_authid|pg_roles|information_schema)\b/i.test(s)) {
-    return { ok: false, reason: "不允許查詢系統表" };
-  }
-  return { ok: true };
-}
-
-function enforceLimit(sql: string, max = 200): string {
-  let s = sql.trim();
-  if (s.endsWith(";")) s = s.slice(0, -1).trim();
-  if (/\blimit\s+\d+\s*$/i.test(s)) {
-    return s.replace(/\blimit\s+(\d+)\s*$/i, (_m, n) => `LIMIT ${Math.min(Number(n), max)}`);
-  }
-  return `${s} LIMIT ${max}`;
 }
 
 interface AskBody { question: string }
@@ -161,7 +125,7 @@ router.post("/ai/document-draft", async (req, res): Promise<void> => {
 {"needsClarification":true,"questions":["請問客戶是哪一位？","請問要出哪些商品、各幾個？"]}
 questions 用繁體中文、一次列出所有還缺的問題（最多 4 題）。單價未提供不算缺（可填 0，系統會帶商品售價）。
 
-規則：報價、報價單用 quotation；銷售訂單、訂單用 sales_order；出貨單、出貨、送貨用 delivery_note。付款方式、收件地址等補充資訊放進 notes。不可臆造未提及的客戶、專案、日期或價格；未提價格填 0；數量未提填 1。`,
+規則：報價、報價單用 quotation；銷貨單、銷售訂單、訂單用 sales_order；出貨單、出貨、送貨用 delivery_note。付款方式、收件地址等補充資訊放進 notes。不可臆造未提及的客戶、專案、日期或價格；未提價格填 0；數量未提填 1。`,
       },
       { role: "user", content: text },
     ]);

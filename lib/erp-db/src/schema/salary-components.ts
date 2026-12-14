@@ -14,6 +14,8 @@ export const salaryComponentsTable = pgTable("salary_components", {
   defaultAmount: integer("default_amount").notNull().default(0),
   // 加項是否算進投保薪資（伙食津貼等免稅、不列入投保的項目關掉）
   insurable: boolean("insurable").notNull().default(true),
+  // 是否為經常性給與（每月固定發的津貼）：算加班費的「平日每小時工資額」、特休折發工資時要算進去
+  isRegular: boolean("is_regular").notNull().default(true),
   isActive: boolean("is_active").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
   note: text("note"),

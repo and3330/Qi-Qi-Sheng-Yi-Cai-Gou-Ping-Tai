@@ -1,4 +1,4 @@
-/** 訂單模板的自訂欄位：報價單、銷售訂單、採購單共用的小工具 */
+/** 訂單模板的自訂欄位：報價單、銷貨單、採購單共用的小工具 */
 
 export interface TemplateField {
   name: string;
@@ -48,7 +48,7 @@ export function extraFieldRows(schema: TemplateField[] | null | undefined, value
 
 export type TemplateDocKind = "sales" | "purchase";
 export interface TemplateMeta {
-  /** 這個模板用在哪種單據：銷售（報價、銷售訂單）、採購，或兩者都可以 */
+  /** 這個模板用在哪種單據：銷售（報價、銷貨單）、採購，或兩者都可以 */
   appliesTo: "sales" | "purchase" | "both";
   /** 單據裡有這些分類的品項時，自動帶出這個模板 */
   itemGroups: string[];

@@ -14,7 +14,7 @@ interface PendingEmail {
   createdAt: string;
 }
 
-const DOC_LABEL: Record<string, string> = { quotation: "報價單", sales_order: "銷售訂單", invoice: "發票" };
+const DOC_LABEL: Record<string, string> = { quotation: "報價單", sales_order: "銷貨單", invoice: "發票" };
 
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(`/erp-api${path}`, { credentials: "include", headers: { "Content-Type": "application/json" }, ...init });

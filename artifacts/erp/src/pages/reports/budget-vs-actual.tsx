@@ -12,10 +12,29 @@ import { MobileCard, MobileCardHeader, MobileCardGrid, MobileCardItem, MobileTot
 import type { ExportOptions } from "@/lib/export-utils";
 import { AccountDrillDialog, DrillAmount, type DrillTarget } from "@/components/shared/account-drill";
 import type { BudgetVsActualData, BudgetVsActualRow } from "./types";
+import { BudgetMonthlyView } from "./budget-monthly-view";
 
 const BASE = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + "/";
 
+/** 每月版（分月預算，可篩部門或專案）是主要畫面；原本的部門／專案總表留著，數字和以前一樣 */
 export default function BudgetVsActualPage() {
+  const [view, setView] = useState<"monthly" | "summary">("monthly");
+  const tabs = [["monthly", "每個月（分月預算）"], ["summary", "部門／專案總表"]] as const;
+  return (
+    <div className="space-y-4 md:space-y-6" data-report>
+      <ReportHeader />
+      <PageHeader title="預算 vs 實際" description={view === "monthly" ? "選年度，再選全公司、某個部門或某個專案，看每個月和累計花了多少、預算用掉幾成" : "用部門、專案資料上填的「總預算」，和一段期間的實際收支比較"} />
+      <div className="flex gap-2 print:hidden" role="tablist" aria-label="報表檢視方式">
+        {tabs.map(([key, label]) => (
+          <Button key={key} role="tab" aria-selected={view === key} variant={view === key ? "default" : "outline"} className="min-h-11 flex-1 sm:flex-none md:min-h-9" onClick={() => setView(key)}>{label}</Button>
+        ))}
+      </div>
+      {view === "monthly" ? <BudgetMonthlyView /> : <DimensionSummaryView />}
+    </div>
+  );
+}
+
+function DimensionSummaryView() {
   const reloadKey = useAutoReloadKey();
   const [startDate, setStartDate] = useState(() => `${new Date().getFullYear()}-01-01`);
   const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -85,9 +104,7 @@ export default function BudgetVsActualPage() {
   const dimLabel = dimension === "department" ? "部門" : "專案";
 
   return (
-    <div className="space-y-6" data-report>
-      <ReportHeader />
-      <PageHeader title="預算 vs 實際" description="按專案或部門比較預算與實際收支" />
+    <div className="space-y-6">
       <Card>
         <CardContent className="py-4">
           <div className="flex flex-col sm:flex-row gap-3 sm:items-end w-full">
@@ -119,7 +136,7 @@ export default function BudgetVsActualPage() {
         <Card className="border-amber-200 bg-amber-50">
           <CardContent className="py-3 flex items-center gap-2 text-amber-800 text-sm">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>預算功能尚未設定 — 目前僅顯示實際收支資料。請先至{dimLabel}管理設定預算金額後再進行比較分析。</span>
+            <span>這張總表用的是{dimLabel}資料上填的「總預算」，目前都還沒填，所以只看得到實際收支。要看每個月的預算，請切到上面的「每個月（分月預算）」。</span>
           </CardContent>
         </Card>
       )}

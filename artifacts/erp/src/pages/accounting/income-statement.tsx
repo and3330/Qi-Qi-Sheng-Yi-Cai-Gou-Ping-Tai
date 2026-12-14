@@ -1,3 +1,4 @@
+import { DepartmentFilterOptions, ProjectFilterOptions } from "@/components/shared/dimension-filter-options";
 import { useState, useEffect, type ReactNode } from "react";
 import { projectLabel } from "@/lib/select-options";
 import { ReportHeader } from "@/components/shared/report-header";
@@ -308,14 +309,14 @@ export default function IncomeStatementPage() {
           {viewMode === "vertical" && filterMode === "project" && (
             <LookupSelect value={projectId} onChange={e => setProjectId(e.target.value ? Number(e.target.value) : "")} className="w-full border rounded-lg px-3 py-2 text-sm bg-white">
               <option value="">請選擇專案</option>
-              {projects?.map((p: any) => <option key={p.id} value={p.id}>{projectLabel(p)}{p.isActive === false ? "（已停用）" : ""}</option>)}
+              <ProjectFilterOptions projects={projects} />
             </LookupSelect>
           )}
 
           {viewMode === "vertical" && filterMode === "department" && (
             <LookupSelect value={departmentId} onChange={e => setDepartmentId(e.target.value ? Number(e.target.value) : "")} className="w-full border rounded-lg px-3 py-2 text-sm bg-white">
               <option value="">請選擇部門</option>
-              {departments?.map((d: any) => <option key={d.id} value={d.id}>{d.name}{d.isActive === false ? "（已停用）" : ""}</option>)}
+              <DepartmentFilterOptions departments={departments} />
             </LookupSelect>
           )}
 

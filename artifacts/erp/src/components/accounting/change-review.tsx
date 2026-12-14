@@ -18,7 +18,7 @@ const num = (n: unknown) => (Number(n) || 0).toLocaleString();
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 const DOC_FIELD_LABELS: Record<string, string> = {
   remarks: "備註", note: "備註", status: "狀態", reason: "原因", amount: "金額", dueDate: "到期日", items: "品項",
-  customerId: "客戶", supplierId: "供應商", orderDate: "單據日期", invoiceDate: "發票日期", deliveryDate: "交期", description: "說明",
+  customerId: "客戶", supplierId: "供應商", employeeId: "員工", teacherId: "老師", orderDate: "單據日期", invoiceDate: "發票日期", deliveryDate: "交期", description: "說明",
   label: "標題", projectId: "專案", departmentId: "部門", paymentMethod: "付款方式", bankAccount: "銀行帳號",
   invoiceTitle: "發票抬頭", invoiceTaxId: "統一編號", location: "存放地點", name: "名稱", custodian: "保管人", newValue: "新價值",
 };

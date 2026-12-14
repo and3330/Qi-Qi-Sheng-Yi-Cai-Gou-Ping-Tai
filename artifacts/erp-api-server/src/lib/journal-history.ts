@@ -1,4 +1,4 @@
-/** 日記帳分錄的 H：誰、什麼時候、做了什麼。資料來自稽核紀錄（audit_logs, document_type = journal_entries） */
+/** 會計交易分錄的 H：誰、什麼時候、做了什麼。資料來自稽核紀錄（audit_logs, document_type = journal_entries） */
 
 export interface HistoryLog { action: string; userName: string | null; createdAt: Date | string; oldValues: unknown; newValues: unknown }
 export interface HistoryRow { at: string; user: string; action: string; detail: string }

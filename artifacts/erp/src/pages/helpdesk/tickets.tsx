@@ -213,7 +213,7 @@ export default function TicketsPage() {
                 <label className="text-sm font-medium">指派人員</label>
                 <LookupSelect value={form.assignedTo} onValueChange={v => setForm({ ...form, assignedTo: v })}>
                   <SelectTrigger><SelectValue placeholder="選擇人員" /></SelectTrigger>
-                  <SelectContent>{employees.map((e: any) => <SelectItem key={e.id} value={String(e.id)}>{e.firstName} {e.lastName}</SelectItem>)}</SelectContent>
+                  <SelectContent>{employees.filter((e: any) => !e.status || e.status === "Active" || String(e.id) === String(form.assignedTo)).map((e: any) => <SelectItem key={e.id} value={String(e.id)}>{e.firstName} {e.lastName}</SelectItem>)}</SelectContent>
                 </LookupSelect>
               </div>
             </div>

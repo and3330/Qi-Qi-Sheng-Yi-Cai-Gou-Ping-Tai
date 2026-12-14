@@ -177,7 +177,7 @@ export default function DeptFinancialsPage() {
               {(financials.entries as any[])?.length > 0 && (
                 <Card>
                   <CardHeader className="py-3">
-                    <CardTitle className="text-base flex items-center gap-2"><FileText className="h-4 w-4" />部門日記帳分錄</CardTitle>
+                    <CardTitle className="text-base flex items-center gap-2"><FileText className="h-4 w-4" />部門會計交易分錄</CardTitle>
                   </CardHeader>
                   <CardContent className="p-0 overflow-x-auto">
                     <div className="overflow-x-auto">

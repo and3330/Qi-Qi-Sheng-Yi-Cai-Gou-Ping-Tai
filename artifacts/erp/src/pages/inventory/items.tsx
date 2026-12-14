@@ -102,6 +102,7 @@ export default function ItemsPage() {
       items = items.filter((i: any) =>
         i.itemCode?.toLowerCase().includes(s) ||
         i.itemName?.toLowerCase().includes(s) ||
+        i.specification?.toLowerCase().includes(s) ||
         i.supplierName?.toLowerCase().includes(s)
       );
     }
@@ -247,7 +248,7 @@ export default function ItemsPage() {
         <div className="flex-1 min-w-[200px]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="搜尋品項代碼、名稱、供應商..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="pl-10" />
+            <Input placeholder="搜尋品項代碼、名稱、規格、供應商..." value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} className="pl-10" />
           </div>
         </div>
         <div className="w-[120px]">
@@ -312,6 +313,7 @@ export default function ItemsPage() {
                       <TableCell className="max-w-[300px] truncate">
                         <ItemThumb attachmentId={itemImages.get(item.id)} name={item.itemName} />
                         {item.itemName}
+                        {item.specification && <span className="ml-2 text-xs text-muted-foreground" data-testid={`item-spec-${item.id}`}>{item.specification}</span>}
                         {item.status === "Inactive" && <span className="ml-2 inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">已停用</span>}
                         {item.isVirtual && <span className="ml-1.5 inline-flex px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-violet-100 text-violet-700 align-middle">虛擬服務</span>}
                       </TableCell>
@@ -372,12 +374,12 @@ export default function ItemsPage() {
                 <div><Label className="text-muted-foreground text-xs">品項類型</Label><div>{detailItem.itemType ? <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${TYPE_COLORS[detailItem.itemType] || ""}`}>{detailItem.itemType}</span> : "-"}</div></div>
                 <div><Label className="text-muted-foreground text-xs">分類</Label><div>{detailItem.itemGroup || "-"}</div></div>
                 <div><Label className="text-muted-foreground text-xs">規格資訊</Label><div>{detailItem.specification || "-"}</div></div>
-                <div className="col-span-2"><Label className="text-muted-foreground text-xs">供應商</Label><div>{detailItem.supplierName || "-"}</div></div>
-                {detailItem.summary && <div className="col-span-2"><Label className="text-muted-foreground text-xs">摘要</Label><div className="text-sm">{detailItem.summary}</div></div>}
+                <div className="md:col-span-2"><Label className="text-muted-foreground text-xs">供應商</Label><div>{detailItem.supplierName || "-"}</div></div>
+                {detailItem.summary && <div className="md:col-span-2"><Label className="text-muted-foreground text-xs">摘要</Label><div className="text-sm">{detailItem.summary}</div></div>}
               </div>
               <div>
                 <Label className="text-muted-foreground text-xs mb-2 block">成本結構</Label>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-3 gap-2 md:grid-cols-5">
                   {[
                     ["總成本", detailItem.totalCost],
                     ["材料費", detailItem.materialCost],

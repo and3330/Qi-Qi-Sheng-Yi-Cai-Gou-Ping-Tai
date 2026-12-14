@@ -15,12 +15,19 @@ describe("已入帳單據的修改、作廢要送審", () => {
     expect(matchPostedRule("PATCH", "/invoices/12/extra")).toBeNull();
   });
 
+  it("銷貨單不用審（老闆 2026-12-02）；之前送出的申請還是找得到規則、可以核准", () => {
+    expect(matchPostedRule("PATCH", "/sales-orders/7")).toBeNull();
+    expect(matchPostedRule("PATCH", "/sales-orders/7", true)).toMatchObject({ id: 7, rule: { table: "sales_orders" } });
+    // 財務類的照舊要審
+    for (const path of ["/invoices/7", "/delivery-notes/7", "/sales-returns/7", "/purchase-receipts/7", "/assets/7"]) expect(matchPostedRule("PATCH", path)).not.toBeNull();
+  });
+
   it("草稿可以自由改，入帳後才要審", () => {
     const inv = matchPostedRule("PATCH", "/invoices/1")!.rule;
     expect(isPostedStatus(inv, "Draft")).toBe(false);
     expect(isPostedStatus(inv, "Unpaid")).toBe(true);
     expect(isPostedStatus(inv, "Cancelled")).toBe(false);
-    const so = matchPostedRule("PATCH", "/sales-orders/1")!.rule;
+    const so = matchPostedRule("PATCH", "/sales-orders/1", true)!.rule;
     expect(isPostedStatus(so, "Draft")).toBe(false);
     expect(isPostedStatus(so, "Confirmed")).toBe(true);
     const pr = matchPostedRule("POST", "/payment-requests/1/void")!.rule;
@@ -29,7 +36,7 @@ describe("已入帳單據的修改、作廢要送審", () => {
   });
 
   it("往下一步走的狀態變更不用審；取消、改內容要審", () => {
-    const so = matchPostedRule("PATCH", "/sales-orders/1")!.rule;
+    const so = matchPostedRule("PATCH", "/sales-orders/1", true)!.rule;
     expect(isNormalFlow(so, { status: "Completed" })).toBe(true);
     expect(isNormalFlow(so, { status: "Cancelled" })).toBe(false);
     expect(isNormalFlow(so, { status: "Completed", remarks: "x" })).toBe(false);
@@ -61,5 +68,23 @@ describe("已入帳單據的修改、作廢要送審", () => {
     expect(driftedFields({ remarks: "舊", status: "Completed" }, { remarks: "舊" })).toEqual([]);
     expect(driftedFields({ remarks: "別人改的", status: "Completed" }, { remarks: "舊" })).toEqual(["remarks"]);
     expect(driftedFields({ remarks: "舊" }, null)).toEqual([]);
+  });
+});
+
+describe("銷貨單改分類不用審", () => {
+  const rule = matchPostedRule("PATCH", "/sales-orders/5", true)!.rule;
+  it("只改分類或分類欄位：不用審", async () => {
+    const { onlyFreeFields } = await import("../posted-change-rules");
+    expect(onlyFreeFields(rule, { templateId: 3 })).toBe(true);
+    expect(onlyFreeFields(rule, { templateId: null, extraFields: { a: "1" } })).toBe(true);
+  });
+  it("同時改了別的欄位、或什麼都沒改：照原本規則", async () => {
+    const { onlyFreeFields } = await import("../posted-change-rules");
+    expect(onlyFreeFields(rule, { templateId: 3, remarks: "x" })).toBe(false);
+    expect(onlyFreeFields(rule, {})).toBe(false);
+  });
+  it("沒設免審欄位的單據不受影響", async () => {
+    const { onlyFreeFields } = await import("../posted-change-rules");
+    expect(onlyFreeFields(matchPostedRule("PATCH", "/invoices/5")!.rule, { templateId: 3 })).toBe(false);
   });
 });

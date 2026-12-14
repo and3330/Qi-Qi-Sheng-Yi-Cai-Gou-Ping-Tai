@@ -168,7 +168,7 @@ export default function VoucherTemplatesPage() {
             </DocSection>
 
             <DocSection title="摘要行" action={<Button type="button" variant="outline" size="sm" onClick={() => setForm({ ...form, lines: [...form.lines, { description: "", amount: "" }] })}><Plus className="mr-1 h-3 w-3" />加一行</Button>}>
-              <p className="text-xs text-muted-foreground">每一行的摘要會原樣顯示在日記帳。金額可以留空白，開單時再填。</p>
+              <p className="text-xs text-muted-foreground">每一行的摘要會原樣顯示在會計交易處理。金額可以留空白，開單時再填。</p>
               {form.lines.map((line, i) => (
                 <div key={i} className="grid grid-cols-[1fr_7rem_auto] gap-2">
                   <Input value={line.description} onChange={e => setLine(i, { description: e.target.value })} placeholder="摘要，例如 11 月辦公室租金" aria-label={`第 ${i + 1} 行摘要`} data-testid={`input-voucher-template-line-${i}`} />

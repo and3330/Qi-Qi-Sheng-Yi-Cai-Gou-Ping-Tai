@@ -44,14 +44,28 @@ export function selectableDepartments<T extends { id: Id; isActive?: boolean | n
   return (Array.isArray(list) ? list : []).filter((d) => d.isActive !== false || isCurrent(d.id, currentValue));
 }
 
-/** 可以選的專案：啟用中而且還沒結束的，加上目前選到的那一個。 */
+type ProjectRuleFields = { id: Id; isActive?: boolean | null; endDate?: string | null; status?: string | null; departmentIsActive?: boolean | null; parentId?: Id | null };
+
+/** 這個專案本身還在用：啟用中、沒過期、狀態不是已完成或已取消、所屬部門沒停用（老闆 2026-12-04） */
+function projectUsable(p: ProjectRuleFields, today: string): boolean {
+  return p.isActive !== false && !isProjectEnded(p, today) && p.status !== "Completed" && p.status !== "Cancelled" && p.departmentIsActive !== false;
+}
+
+/** 主專案已經停用或結束的，底下的子專案也不列 */
+function parentUsable(p: ProjectRuleFields, list: readonly ProjectRuleFields[] | null | undefined, today: string): boolean {
+  if (p.parentId == null) return true;
+  const parent = (Array.isArray(list) ? list : []).find(x => String(x.id) === String(p.parentId));
+  return !parent || projectUsable(parent, today);
+}
+
+/** 可以選的專案：還在用的（見 projectUsable），加上目前選到的那一個。 */
 export function selectableProjects<T extends { id: Id; isActive?: boolean | null; endDate?: string | null }>(
   list: readonly T[] | null | undefined,
   currentValue?: Current,
   today: string = todayText(),
 ): T[] {
   return (Array.isArray(list) ? list : []).filter(
-    (p) => (p.isActive !== false && !isProjectEnded(p, today)) || isCurrent(p.id, currentValue),
+    (p) => (projectUsable(p, today) && parentUsable(p, list as readonly ProjectRuleFields[], today)) || isCurrent(p.id, currentValue),
   );
 }
 

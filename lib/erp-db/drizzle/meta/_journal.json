@@ -22,6 +22,13 @@
       "when": 1795337936249,
       "tag": "0002_fresh_firelord",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797229872620,
+      "tag": "0003_naive_multiple_man",
+      "breakpoints": true
     }
   ]
 }

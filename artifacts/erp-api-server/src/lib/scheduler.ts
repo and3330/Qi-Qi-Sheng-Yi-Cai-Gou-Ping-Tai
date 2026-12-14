@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { runScheduledBackup } from "./db-backup";
 import { db, runWithTenant, currentTenantClient, tenantsTable } from "@workspace/erp-db";
 import { logger } from "./logger";
 import { notify } from "./notify";
@@ -158,7 +159,7 @@ async function dailyAnomalyDigest() {
     if (r.rows.length === 0) return;
     await notify({
       title: `帳不平警示（${r.rows.length >= 50 ? "50 筆以上" : r.rows.length + " 筆"}分錄借貸不相等）`,
-      message: `最大差額：${r.rows[0].entry_number}（${r.rows[0].entry_date}）差 NT$${Number(r.rows[0].diff).toLocaleString()}。其他：${r.rows.slice(1, 5).map((x: any) => x.entry_number).join("、") || "無"}。請到日記帳檢查，否則資產負債表會不平。`.slice(0, 300),
+      message: `最大差額：${r.rows[0].entry_number}（${r.rows[0].entry_date}）差 NT$${Number(r.rows[0].diff).toLocaleString()}。其他：${r.rows.slice(1, 5).map((x: any) => x.entry_number).join("、") || "無"}。請到會計交易處理檢查，否則資產負債表會不平。`.slice(0, 300),
       type: "error",
       module: "Accounting",
       documentType: "JournalEntry",
@@ -202,8 +203,15 @@ async function weeklySetupReminder() {
   if (sent > 0) logger.info({ count: sent }, "setup reminders sent");
 }
 
+async function dailyDatabaseBackup() {
+  const r = await runScheduledBackup();
+  logger.info({ file: r.name, sizeMb: r.sizeMb, pruned: r.pruned }, "scheduled database backup done");
+}
+
 const SCHEDULES: Array<{ name: string; cron: string; fn: () => Promise<void> }> = [
   { name: "foundation_backfill", cron: "0 3 * * *", fn: backfillFoundation },
+  // 每天凌晨整個資料庫備份一次，保留最近 14 份；備份失敗會出現在排程狀態裡
+  { name: "database_backup", cron: "30 3 * * *", fn: dailyDatabaseBackup },
   { name: "integration_pull", cron: "15 * * * *", fn: () => forEachTenant(dailyIntegrationPull) },
   { name: "setup_reminder", cron: "0 9 * * 1", fn: () => forEachTenant(weeklySetupReminder) },
   { name: "annual_leave_grant", cron: "10 0 * * *", fn: () => forEachTenant(dailyAnnualLeaveGrant) },

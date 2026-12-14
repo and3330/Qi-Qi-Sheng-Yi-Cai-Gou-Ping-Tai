@@ -92,7 +92,7 @@ async function checkVirtualSwitchBlockers(tx: any, itemId: number, currentStock:
 
   // 檢查 items JSONB 中引用該品項、且尚未完成（非 Completed/Cancelled）的單據
   const jsonbDocs: Array<{ table: string; label: string }> = [
-    { table: "sales_orders", label: "銷售訂單" },
+    { table: "sales_orders", label: "銷貨單" },
     { table: "purchase_orders", label: "採購訂單" },
     { table: "delivery_notes", label: "出貨單" },
     { table: "purchase_receipts", label: "進貨單" },

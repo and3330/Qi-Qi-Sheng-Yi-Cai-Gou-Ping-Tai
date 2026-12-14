@@ -1,3 +1,4 @@
+import { PasswordInput } from "@/components/ui/password-input";
 import { useState } from "react";
 import { selectableDepartments, departmentLabel } from "@/lib/select-options";
 import { useListEmployees, useCreateEmployee, useUpdateEmployee, useDeleteEmployee, useListDepartments } from "@workspace/erp-api-client-react";
@@ -29,8 +30,10 @@ type EmpForm = {
   dateOfJoining: string; salary: string;
   shiftTypeId: string; gradeId: string; healthInsuranceDependents: string; pensionSelfRate: string;
   resignationDate: string; birthDate: string; emergencyContact: string; emergencyPhone: string;
+  // 申報的投保薪資與每月扣繳稅額：留空 = 沒申報／不扣
+  laborInsuredSalary: string; healthInsuredSalary: string; pensionInsuredSalary: string; incomeTaxWithholding: string;
 };
-const emptyForm: EmpForm = { employeeId: "", firstName: "", lastName: "", email: "", phone: "", departmentId: "", designation: "", status: "Active", dateOfJoining: new Date().toISOString().slice(0, 10), salary: "0", shiftTypeId: "", gradeId: "", healthInsuranceDependents: "0", pensionSelfRate: "0", resignationDate: "", birthDate: "", emergencyContact: "", emergencyPhone: "" };
+const emptyForm: EmpForm = { employeeId: "", firstName: "", lastName: "", email: "", phone: "", departmentId: "", designation: "", status: "Active", dateOfJoining: new Date().toISOString().slice(0, 10), salary: "0", shiftTypeId: "", gradeId: "", healthInsuranceDependents: "0", pensionSelfRate: "0", resignationDate: "", birthDate: "", emergencyContact: "", emergencyPhone: "", laborInsuredSalary: "", healthInsuredSalary: "", pensionInsuredSalary: "", incomeTaxWithholding: "" };
 
 export default function EmployeesPage() {
   const { data: allEmployees, isLoading } = useListEmployees();
@@ -55,6 +58,19 @@ export default function EmployeesPage() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  // 薪資匯款帳戶：另外讀寫（只有人資、財務拿得到），null = 還沒讀到或沒有權限
+  const emptyBank = { bankName: "", bankCode: "", bankAccountNumber: "", bankAccountName: "" };
+  const [bank, setBank] = useState<typeof emptyBank | null>(null);
+  const [bankSaved, setBankSaved] = useState(emptyBank);
+  const loadBank = async (id: number) => {
+    setBank(null);
+    try {
+      const response = await fetch(`/erp-api/employee-bank/${id}`, { credentials: "include" });
+      if (!response.ok) return;
+      const data = await response.json();
+      setBank(data); setBankSaved(data);
+    } catch { /* 讀不到就不顯示這一區 */ }
+  };
   const [form, setForm] = useState<EmpForm>(emptyForm);
   const [showImport, setShowImport] = useState(false);
   const [selectedTeachers, setSelectedTeachers] = useState<number[]>([]);
@@ -65,6 +81,21 @@ export default function EmployeesPage() {
   const [accountDialog, setAccountDialog] = useState<{ open: boolean; emp: any | null }>({ open: false, emp: null });
   const [accountForm, setAccountForm] = useState({ username: "", password: "", role: "viewer" });
   const [accountSaving, setAccountSaving] = useState(false);
+  // 幫已經有登入帳號的員工設定新密碼（老闆 2026-12-04）
+  const [passwordDialog, setPasswordDialog] = useState<{ emp: any | null; password: string }>({ emp: null, password: "" });
+  const handleSetPassword = async () => {
+    const emp = passwordDialog.emp;
+    if (!emp?.accountId) return;
+    if (passwordDialog.password.length < 6) { toast({ title: "密碼至少 6 個字元", variant: "destructive" }); return; }
+    setAccountSaving(true);
+    try {
+      await adminApi.updateUser(emp.accountId, { password: passwordDialog.password });
+      toast({ title: "密碼已更新", description: `${emp.firstName}${emp.lastName}（${emp.accountUsername}）下次登入請用新密碼` });
+      setPasswordDialog({ emp: null, password: "" });
+    } catch (e: any) {
+      toast({ title: "設定失敗", description: e?.message || "請稍後再試", variant: "destructive" });
+    } finally { setAccountSaving(false); }
+  };
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [showBatchEdit, setShowBatchEdit] = useState(false);
@@ -125,6 +156,7 @@ export default function EmployeesPage() {
   const openCreate = () => { setEditing(null); setForm({ ...emptyForm, employeeId: `EMP-${Date.now().toString().slice(-6)}` }); setOpen(true); };
   const openEdit = (emp: any) => {
     setEditing(emp);
+    loadBank(emp.id);
     setForm({
       employeeId: emp.employeeId || "", firstName: emp.firstName || "", lastName: emp.lastName || "",
       email: emp.email || "", phone: emp.phone || "", departmentId: String(emp.departmentId || ""),
@@ -135,6 +167,10 @@ export default function EmployeesPage() {
       healthInsuranceDependents: String(emp.healthInsuranceDependents ?? 0), pensionSelfRate: String(emp.pensionSelfRate ?? 0),
       resignationDate: emp.resignationDate || "", birthDate: emp.birthDate || "",
       emergencyContact: emp.emergencyContact || "", emergencyPhone: emp.emergencyPhone || "",
+      laborInsuredSalary: emp.laborInsuredSalary != null ? String(emp.laborInsuredSalary) : "",
+      healthInsuredSalary: emp.healthInsuredSalary != null ? String(emp.healthInsuredSalary) : "",
+      pensionInsuredSalary: emp.pensionInsuredSalary != null ? String(emp.pensionInsuredSalary) : "",
+      incomeTaxWithholding: emp.incomeTaxWithholding != null ? String(emp.incomeTaxWithholding) : "",
     });
     setOpen(true);
   };
@@ -143,6 +179,7 @@ export default function EmployeesPage() {
     if (!form.firstName || !form.lastName || !form.email || !form.employeeId || !form.dateOfJoining) {
       toast({ title: "請填寫必填欄位", description: "員工編號、姓名、電子郵件、到職日都要填", variant: "destructive" }); return;
     }
+    if (!form.departmentId) { toast({ title: "請選擇部門", description: "每位員工都要有所屬部門", variant: "destructive" }); return; }
     if (form.status === "Inactive" && !form.resignationDate && !confirm("狀態是「離職」但沒有填離職日，要用今天當離職日嗎？\n\n離職後這位員工的登入帳號會一併停用。")) return;
     const payload: any = {
       ...form,
@@ -152,10 +189,18 @@ export default function EmployeesPage() {
       gradeId: form.gradeId ? Number(form.gradeId) : null,
       healthInsuranceDependents: Number(form.healthInsuranceDependents) || 0,
       pensionSelfRate: Number(form.pensionSelfRate) || 0,
+      laborInsuredSalary: form.laborInsuredSalary === "" ? null : Number(form.laborInsuredSalary),
+      healthInsuredSalary: form.healthInsuredSalary === "" ? null : Number(form.healthInsuredSalary),
+      pensionInsuredSalary: form.pensionInsuredSalary === "" ? null : Number(form.pensionInsuredSalary),
+      incomeTaxWithholding: form.incomeTaxWithholding === "" ? null : Number(form.incomeTaxWithholding),
     };
     try {
       if (editing) {
         await updateMut.mutateAsync({ id: editing.id, data: payload });
+        if (bank && JSON.stringify(bank) !== JSON.stringify(bankSaved)) {
+          const response = await fetch(`/erp-api/employee-bank/${editing.id}`, { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(bank) });
+          if (!response.ok) throw new Error(`其他資料已更新，但匯款帳戶沒有存成功：${(await response.json().catch(() => ({}))).error || response.status}`);
+        }
         toast({ title: "員工已更新" });
       } else {
         const created: any = await createMut.mutateAsync({ data: payload });
@@ -476,7 +521,6 @@ export default function EmployeesPage() {
                   </Badge>
                 ),
               },
-              { header: "薪資", accessor: (r) => `$${Number(r.salary).toLocaleString()}`, className: "text-right hidden lg:table-cell" },
               {
                 header: "登入帳號",
                 accessor: (r: any) => r.accountUsername ? (
@@ -493,9 +537,14 @@ export default function EmployeesPage() {
                 accessor: (r: any) => (
                   <div className="flex gap-1" onClick={e => e.stopPropagation()}>
                     {r.accountUsername ? (
-                      <Button variant="ghost" size="icon" title="解除登入帳號" onClick={() => handleDeleteAccount(r)}>
-                        <ShieldOff size={14} className="text-amber-600" />
-                      </Button>
+                      <>
+                        <Button variant="ghost" size="icon" title="設定登入密碼" aria-label="設定登入密碼" data-testid={`button-set-password-${r.id}`} onClick={() => setPasswordDialog({ emp: r, password: "" })}>
+                          <KeyRound size={14} className="text-primary" />
+                        </Button>
+                        <Button variant="ghost" size="icon" title="解除登入帳號" onClick={() => handleDeleteAccount(r)}>
+                          <ShieldOff size={14} className="text-amber-600" />
+                        </Button>
+                      </>
                     ) : (
                       <Button variant="ghost" size="icon" title="建立登入帳號" onClick={() => openAccountDialog(r)}>
                         <KeyRound size={14} className="text-primary" />
@@ -550,8 +599,8 @@ export default function EmployeesPage() {
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div><Label>部門</Label>
-                <select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={form.departmentId} onChange={F("departmentId")}>
+              <div><Label>部門 *</Label>
+                <select className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={form.departmentId} onChange={F("departmentId")} required aria-required="true">
                   <option value="">請選擇</option>
                   {selectableDepartments(departments, form.departmentId).map((d: any) => <option key={d.id} value={d.id}>{departmentLabel(d)}</option>)}
                 </select>
@@ -583,6 +632,15 @@ export default function EmployeesPage() {
               <div><Label>健保眷屬人數</Label><Input type="number" inputMode="numeric" min={0} value={form.healthInsuranceDependents} onChange={F("healthInsuranceDependents")} /></div>
               <div><Label>勞退自提（%）</Label><Input type="number" inputMode="numeric" min={0} max={6} value={form.pensionSelfRate} onChange={F("pensionSelfRate")} /></div>
             </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div><Label>勞保投保薪資</Label><Input type="number" inputMode="numeric" min={0} value={form.laborInsuredSalary} onChange={F("laborInsuredSalary")} placeholder="留空自動查級距" /></div>
+              <div><Label>健保投保金額</Label><Input type="number" inputMode="numeric" min={0} value={form.healthInsuredSalary} onChange={F("healthInsuredSalary")} placeholder="留空自動查級距" /></div>
+              <div><Label>勞退提繳工資</Label><Input type="number" inputMode="numeric" min={0} value={form.pensionInsuredSalary} onChange={F("pensionInsuredSalary")} placeholder="留空自動查級距" /></div>
+            </div>
+            <p className="text-xs text-muted-foreground -mt-2">請填向勞保局、健保署申報的金額。留空時，系統用「本薪 + 列入投保的固定津貼」查級距表，不會跟著每個月的加班費變動。</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div><Label>每月扣繳稅額</Label><Input type="number" inputMode="numeric" min={0} value={form.incomeTaxWithholding} onChange={F("incomeTaxWithholding")} placeholder="留空 = 不扣" /><p className="text-xs text-muted-foreground mt-1">月薪達扣繳起扣標準的員工，請查薪資所得扣繳稅額表後填每月要扣的金額</p></div>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div><Label>生日</Label><Input type="date" value={form.birthDate} onChange={F("birthDate")} /></div>
               <div><Label>離職日</Label><Input type="date" value={form.resignationDate} onChange={F("resignationDate")} /><p className="text-xs text-muted-foreground mt-1">到期後自動改為離職並停用登入帳號</p></div>
@@ -592,6 +650,18 @@ export default function EmployeesPage() {
               <div><Label>緊急聯絡電話</Label><Input type="tel" inputMode="tel" value={form.emergencyPhone} onChange={F("emergencyPhone")} /></div>
             </div>
           </div>
+          {editing && bank && (
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="font-medium text-sm">薪資匯款帳戶</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div><Label htmlFor="employee-bank-name">銀行</Label><Input id="employee-bank-name" maxLength={100} value={bank.bankName} onChange={e => setBank({ ...bank, bankName: e.target.value })} placeholder="例如：國泰世華 信義分行" /></div>
+                <div><Label htmlFor="employee-bank-code">銀行通匯代碼（7 碼）</Label><Input id="employee-bank-code" inputMode="numeric" maxLength={8} value={bank.bankCode} onChange={e => setBank({ ...bank, bankCode: e.target.value })} placeholder="銀行 3 碼＋分行 4 碼，例如 0130017" /></div>
+                <div><Label htmlFor="employee-bank-account">銀行帳號</Label><Input id="employee-bank-account" inputMode="numeric" autoComplete="off" maxLength={20} value={bank.bankAccountNumber} onChange={e => setBank({ ...bank, bankAccountNumber: e.target.value })} /></div>
+                <div><Label htmlFor="employee-bank-holder">戶名</Label><Input id="employee-bank-holder" maxLength={35} value={bank.bankAccountName} onChange={e => setBank({ ...bank, bankAccountName: e.target.value })} placeholder="留空就用員工姓名" /></div>
+              </div>
+              <p className="text-xs text-muted-foreground">匯出網銀整批付款檔要用。代碼或帳號沒填的人不會進檔案。</p>
+            </div>
+          )}
           {!editing && (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={contractAfterCreate} onChange={e => setContractAfterCreate(e.target.checked)} />
@@ -754,6 +824,33 @@ export default function EmployeesPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!passwordDialog.emp} onOpenChange={(o) => { if (!o) setPasswordDialog({ emp: null, password: "" }); }}>
+        <DialogContent className="md:max-w-md">
+          <DialogHeader>
+            <DialogTitle>設定登入密碼</DialogTitle>
+          </DialogHeader>
+          {passwordDialog.emp && (
+            <div className="space-y-3">
+              <div className="text-sm text-muted-foreground">
+                員工：<span className="font-medium text-foreground">{passwordDialog.emp.firstName}{passwordDialog.emp.lastName}</span>
+                <span className="ml-2">登入帳號：<span className="font-mono text-xs text-foreground">{passwordDialog.emp.accountUsername}</span></span>
+              </div>
+              <div>
+                <Label htmlFor="employee-new-password">新密碼 *（至少 6 字元）</Label>
+                <PasswordInput id="employee-new-password" autoComplete="new-password" value={passwordDialog.password} onChange={(e) => setPasswordDialog(p => ({ ...p, password: e.target.value }))} data-testid="input-employee-new-password" />
+              </div>
+              <p className="text-xs text-muted-foreground">存檔後舊密碼就不能用了，請把新密碼告訴這位員工。員工登入後可以到「帳號安全」自己再改。</p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPasswordDialog({ emp: null, password: "" })}>取消</Button>
+            <Button onClick={handleSetPassword} disabled={accountSaving || passwordDialog.password.length < 6} data-testid="button-save-employee-password">
+              {accountSaving ? "儲存中..." : "設定密碼"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={accountDialog.open} onOpenChange={(o) => setAccountDialog({ open: o, emp: o ? accountDialog.emp : null })}>
         <DialogContent className="md:max-w-md">
           <DialogHeader>
@@ -771,7 +868,7 @@ export default function EmployeesPage() {
               </div>
               <div>
                 <Label>密碼 *（至少 6 字元）</Label>
-                <Input type="password" value={accountForm.password} onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })} />
+                <PasswordInput value={accountForm.password} onChange={(e) => setAccountForm({ ...accountForm, password: e.target.value })} />
               </div>
               <div>
                 <Label>角色</Label>

@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { runWithTenant } from "@workspace/erp-db";
+import { runAsActor, runWithTenant } from "@workspace/erp-db";
 
 /**
  * 租戶上下文中介層：依登入 session（或 API key）決定租戶，
@@ -27,11 +27,13 @@ export function tenantContext(req: Request, res: Response, next: NextFunction): 
   const tenantId = Number(sessionTenant ?? apiKeyTenant);
   if (!Number.isInteger(tenantId) || tenantId <= 0) { next(); return; }
   (req as any).tenantId = tenantId;
-  runWithTenant(tenantId, () => new Promise<void>((resolve) => {
+  // 順便記下這次請求是誰在操作，分錄、收付款單寫入時會自動帶入「建立人」
+  const actor = req.session?.user?.username || ((req as any).apiKeyAuth ? "API" : null);
+  runWithTenant(tenantId, () => runAsActor(actor, () => new Promise<void>((resolve) => {
     let settled = false;
     const done = () => { if (!settled) { settled = true; resolve(); } };
     res.on("finish", done);
     res.on("close", done);
     next();
-  })).catch((err) => next(err));
+  }))).catch((err) => next(err));
 }

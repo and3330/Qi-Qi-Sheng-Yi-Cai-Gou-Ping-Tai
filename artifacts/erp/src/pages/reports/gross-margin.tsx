@@ -1,3 +1,4 @@
+import { DepartmentFilterOptions, ProjectFilterOptions } from "@/components/shared/dimension-filter-options";
 import { Fragment, useEffect, useState } from "react";
 import { projectLabel } from "@/lib/select-options";
 import { Link } from "wouter";
@@ -84,7 +85,7 @@ export default function GrossMarginPage() {
   return (
     <div className="space-y-6" data-report>
       <ReportHeader />
-      <PageHeader title="毛利分析" description="依出貨當下的成本快照分析已確認及已完成銷售訂單" hint={<PageHint hintKey="gross-margin">這裡比較銷售收入與商品成本，了解哪些訂單、客戶或品項較有利潤。選好日期後先看整體毛利，再展開明細找出異常。成本以出貨當下的成本快照計算，不受日後成本變動影響；標示「估算」的品項尚未出貨或為舊資料，暫以目前移動平均成本估算。</PageHint>} />
+      <PageHeader title="毛利分析" description="依出貨當下的成本快照分析已確認及已完成銷貨單" hint={<PageHint hintKey="gross-margin">這裡比較銷售收入與商品成本，了解哪些訂單、客戶或品項較有利潤。選好日期後先看整體毛利，再展開明細找出異常。成本以出貨當下的成本快照計算，不受日後成本變動影響；標示「估算」的品項尚未出貨或為舊資料，暫以目前移動平均成本估算。</PageHint>} />
       <Card>
         <CardContent className="py-4">
           <div className="flex flex-col sm:flex-row gap-3 sm:items-end w-full">
@@ -100,7 +101,7 @@ export default function GrossMarginPage() {
               <label className="text-sm font-medium mb-1 block">專案</label>
               <LookupSelect className="w-full h-10 border rounded-md px-3 bg-background text-sm" value={projectId} onChange={event => setProjectId(event.target.value)}>
                 <option value="">全部專案</option>
-                {projects.map(project => <option key={project.id} value={project.id}>{projectLabel(project)}</option>)}
+                <ProjectFilterOptions projects={projects} />
               </LookupSelect>
             </div>
             <Button className="w-full sm:w-auto" onClick={fetchReport} disabled={loading}>{loading ? "查詢中..." : "查詢"}</Button>
@@ -160,7 +161,7 @@ export default function GrossMarginPage() {
                     )}
                   </MobileCard>
                 ))}
-                {data.rows.length === 0 && <div className="py-8 text-center text-gray-400">查無符合條件的銷售訂單</div>}
+                {data.rows.length === 0 && <div className="py-8 text-center text-gray-400">查無符合條件的銷貨單</div>}
               </div>
 
               {/* Desktop View */}
@@ -197,7 +198,7 @@ export default function GrossMarginPage() {
                       ))}
                     </Fragment>
                   ))}
-                  {data.rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground">查無符合條件的銷售訂單</TableCell></TableRow>}
+                  {data.rows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center py-10 text-muted-foreground">查無符合條件的銷貨單</TableCell></TableRow>}
                 </TableBody>
               </Table>
               </div>

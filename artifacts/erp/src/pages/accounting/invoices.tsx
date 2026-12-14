@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useMemo } from "react";
 import { PaymentTermField, InvoiceSchedulePanel, paymentTermPayload } from "@/components/shared/payment-term";
 import { ProjectField } from "@/components/shared/project-field";
@@ -59,6 +60,7 @@ function getMonthRange() {
 }
 
 export default function AllInvoicesPage() {
+  useCustomerAliases();
   const { data: invoices, isLoading } = useListInvoices();
   const { data: customers } = useListCustomers();
   const { data: suppliers = [] } = useQuery({
@@ -114,7 +116,7 @@ export default function AllInvoicesPage() {
       if (searchText) {
         const q = searchText.toLowerCase();
         const match = (inv.invoiceNumber || "").toLowerCase().includes(q)
-          || (inv.customerName || "").toLowerCase().includes(q)
+          || customerHit(inv.customerName, q)
           || (inv.supplierName || "").toLowerCase().includes(q);
         if (!match) return false;
       }

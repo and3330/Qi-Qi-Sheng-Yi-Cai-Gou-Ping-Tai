@@ -299,6 +299,16 @@ export function monthlyPartyTotals(entries: BookEntry[], accounts: AccMap, kind:
 export interface VoucherRow { date: string; entryId: number; reference: string; fundAccount: string; account: string; party: string; summary: string; amount: number; fee: number; tax: number; department: string | null; project: string | null }
 
 /**
+ * 收款單／付款單合計只列現在有效的單（老闆 2026-12-07）：
+ * 作廢、修改審核通過時，帳上會留「原分錄（已沖銷）＋沖銷分錄＋新分錄」三筆，這是帳要留的軌跡；
+ * 但付款單的沖銷分錄是錢「回到」銀行，照科目看會被當成收款，所以這兩份合計要把已沖銷的原分錄和沖銷分錄都拿掉。
+ * 總分類帳、日記帳等帳簿不用這個，照樣列出完整過程。
+ */
+export function effectiveVoucherEntries<T extends { id: number; description?: string | null }>(entries: T[], reversedIds: Set<number>): T[] {
+  return entries.filter(e => !reversedIds.has(e.id) && !/^(沖銷 |作廢|修改沖回)/.test((e.description || "").trim()));
+}
+
+/**
  * 收款單合計：資金科目借方的分錄，每一個對方貸方行一列。
  * 付款單合計：資金科目貸方的分錄，每一個對方借方行一列；手續費科目另放「手續費」欄。
  * 暫付款單合計：借記暫付款（科目名稱含「暫付」）的分錄。

@@ -178,6 +178,11 @@ export const adminApi = {
     apiFetch<AdminUser>(`/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteUser: (id: number) =>
     apiFetch<void>(`/admin/users/${id}`, { method: "DELETE" }),
+  /** 平台管理員登入這個員工帳號（檢查權限用） */
+  impersonateUser: (id: number) =>
+    apiFetch<{ ok: boolean }>(`/admin/users/${id}/impersonate`, { method: "POST" }),
+  stopImpersonating: () =>
+    apiFetch<{ ok: boolean }>(`/admin/impersonate/stop`, { method: "POST" }),
 
   createEmployeeAccount: (employeeId: number, data: { username?: string; password: string; role?: string }) =>
     apiFetch<AdminUser>(`/employees/${employeeId}/account`, { method: "POST", body: JSON.stringify(data) }),
@@ -224,8 +229,8 @@ export const payrollApi = {
     apiFetch<PayrollSettings>("/payroll-settings", { method: "PUT", body: JSON.stringify(data) }),
   saveSalarySlip: (data: Omit<SalarySlip, 'id'>) =>
     apiFetch<SalarySlip>("/salary-slips", { method: "POST", body: JSON.stringify(data) }),
-  updateSlipStatus: (id: number, status: string, cashAccountId?: number) =>
-    apiFetch<SalarySlip>(`/salary-slips/${id}/status`, { method: "PUT", body: JSON.stringify({ status, ...(cashAccountId ? { cashAccountId } : {}) }) }),
+  updateSlipStatus: (id: number, status: string, cashAccountId?: number, bankFee?: number) =>
+    apiFetch<SalarySlip>(`/salary-slips/${id}/status`, { method: "PUT", body: JSON.stringify({ status, ...(cashAccountId ? { cashAccountId } : {}), ...(bankFee ? { bankFee } : {}) }) }),
   deleteSlip: (id: number) =>
     apiFetch<void>(`/salary-slips/${id}`, { method: "DELETE" }),
 };
@@ -272,6 +277,10 @@ export interface ClockInLocation {
   longitude: number;
   radiusMeters: number;
   isActive: boolean;
+  /** 這個地點有沒有 NFC 貼紙 */
+  hasNfc?: boolean;
+  /** NFC 貼紙代碼，只有管理角色拿得到 */
+  nfcToken?: string | null;
 }
 
 export const salarySlipsApi = {
@@ -287,10 +296,10 @@ export const salarySlipsApi = {
 export const attendanceApi = {
   todayState: (employeeId: number, date: string) =>
     apiFetch<any>(`/attendance/today-state?employeeId=${employeeId}&date=${date}`),
-  clockIn: (employeeId: number, location?: string, note?: string) =>
-    apiFetch<any>("/attendance", { method: "POST", body: JSON.stringify({ employeeId, location, note }) }),
-  clockOut: (id: number, location?: string, note?: string) =>
-    apiFetch<any>(`/attendance/${id}`, { method: "PATCH", body: JSON.stringify({ location, note }) }),
+  clockIn: (employeeId: number, location?: string, note?: string, nfcToken?: string) =>
+    apiFetch<any>("/attendance", { method: "POST", body: JSON.stringify({ employeeId, location, note, nfcToken }) }),
+  clockOut: (id: number, location?: string, note?: string, nfcToken?: string) =>
+    apiFetch<any>(`/attendance/${id}`, { method: "PATCH", body: JSON.stringify({ location, note, nfcToken }) }),
   monthlySummary: (year: number, month: number, employeeId?: number) =>
     apiFetch<any>(`/attendance/monthly-summary?year=${year}&month=${month}${employeeId ? `&employeeId=${employeeId}` : ""}`),
 };
@@ -341,6 +350,10 @@ export const clockInLocationsApi = {
     apiFetch<ClockInLocation>(`/clock-in-locations/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   delete: (id: number) =>
     apiFetch<void>(`/clock-in-locations/${id}`, { method: "DELETE" }),
+  createNfcToken: (id: number) =>
+    apiFetch<ClockInLocation>(`/clock-in-locations/${id}/nfc-token`, { method: "POST" }),
+  removeNfcToken: (id: number) =>
+    apiFetch<ClockInLocation>(`/clock-in-locations/${id}/nfc-token`, { method: "DELETE" }),
   listExemptions: () => apiFetch<GeofenceExemption[]>("/clock-in-locations/exemptions"),
   setExemption: (employeeId: number, geofenceExempt: boolean) =>
     apiFetch<{ id: number; geofenceExempt: boolean }>(`/clock-in-locations/exemptions/${employeeId}`, {
@@ -464,7 +477,24 @@ export interface AttendanceRecord {
   workingHours: number | null; lateMinutes: number; earlyLeaveMinutes: number; overtimeHours: number;
   checkInLocation: string | null; checkOutLocation: string | null;
   checkInLocationName: string | null; checkOutLocationName: string | null; note: string | null;
+  checkInMethod?: string | null; checkOutMethod?: string | null;
 }
+
+export interface PunchRequestRow {
+  id: number; employeeId: number; employeeName: string; employeeCode: string; date: string;
+  checkIn: string | null; checkOut: string | null; reason: string; status: string;
+  reviewedBy: string | null; reviewNote: string | null; createdAt: string; canReview: boolean;
+}
+/** 補卡申請：員工自己送，主管或人資審 */
+export const punchRequestsApi = {
+  list: (params: { mine?: boolean; status?: string } = {}) =>
+    apiFetch<PunchRequestRow[]>(`/attendance/punch-requests?${params.mine ? "mine=1&" : ""}${params.status ? `status=${params.status}` : ""}`),
+  create: (data: { date: string; checkIn?: string; checkOut?: string; reason: string }) =>
+    apiFetch<PunchRequestRow>("/attendance/punch-requests", { method: "POST", body: JSON.stringify(data) }),
+  cancel: (id: number) => apiFetch<PunchRequestRow>(`/attendance/punch-requests/${id}/cancel`, { method: "PATCH" }),
+  review: (id: number, data: { status: "Approved" | "Rejected"; note?: string }) =>
+    apiFetch<{ id: number; status: string }>(`/attendance/punch-requests/${id}/review`, { method: "PATCH", body: JSON.stringify(data) }),
+};
 
 export const attendanceRecordsApi = {
   list: (params: { from: string; to: string; employeeId?: number }) =>

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import {pgTable, text, serial, timestamp, numeric, boolean, integer, uniqueIndex } from "drizzle-orm/pg-core";
+import {pgTable, text, serial, timestamp, numeric, boolean, integer, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -35,6 +35,8 @@ export const itemsTable = pgTable("items", {
   // 虛擬服務：不需出貨、不追蹤庫存（如課程、顧問服務）
   isVirtual: boolean("is_virtual").notNull().default(false),
   status: text("status").notNull().default("Active"),
+  // 跟 ICTA PRO 租借連動的用品：那邊的狀態、數量、誰借走、上次同步時間（沒連動的品項是空的）
+  ictaRental: jsonb("icta_rental"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => [

@@ -54,7 +54,7 @@ interface DashboardTodos {
 const QUICK_ACTIONS = [
   { label: "查庫存", path: "/inventory/lookup", icon: Search, tone: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" },
   { label: "報價單", path: "/sales/quotations", icon: FileText, tone: "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" },
-  { label: "銷售訂單", path: "/sales/orders", icon: ShoppingCart, tone: "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300" },
+  { label: "銷貨單", path: "/sales/orders", icon: ShoppingCart, tone: "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300" },
   { label: "請款", path: "/accounting/reimbursement", icon: HandCoins, tone: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" },
   { label: "打卡", path: "/hr/clock-in", icon: Clock, tone: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" },
   { label: "客戶", path: "/sales/customers", icon: UserPlus, tone: "bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300" },
@@ -151,7 +151,7 @@ export default function Dashboard() {
   const statCards = summary && !summary.error ? [
     { label: `營收（${periodLabel}）`, value: money(Number(summary.totalRevenue ?? 0)), icon: <DollarSign size={20} />, color: "text-emerald-600", path: "/reports/sales-analysis" },
     { label: `營收減採購（${periodLabel}）`, value: money(profit), icon: profit >= 0 ? <TrendingUp size={20} /> : <TrendingDown size={20} />, color: profit >= 0 ? "text-emerald-600" : "text-red-600", path: "/reports/gross-margin" },
-    { label: "待處理銷售訂單", value: summary.openSalesOrders ?? 0, icon: <ShoppingCart size={20} />, color: "text-orange-600", path: "/sales/orders" },
+    { label: "待處理銷貨單", value: summary.openSalesOrders ?? 0, icon: <ShoppingCart size={20} />, color: "text-orange-600", path: "/sales/orders" },
     { label: "待處理採購訂單", value: summary.openPurchaseOrders ?? 0, icon: <Truck size={20} />, color: "text-cyan-600", path: "/purchasing/orders" },
     { label: "待審核假單", value: summary.pendingLeaves ?? 0, icon: <CalendarOff size={20} />, color: "text-amber-600", path: "/hr/leaves" },
     { label: "進行中專案", value: summary.activeProjects ?? 0, icon: <FolderKanban size={20} />, color: "text-indigo-600", path: "/projects" },

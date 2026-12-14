@@ -16,7 +16,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { FINANCE_ROLES } from "@/lib/roles";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
-import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
+import { BatchActionBar, type BatchField, ACTIVE_BATCH_FIELD } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
 
 import { LookupSelect } from "@/components/shared/lookup-select";
@@ -89,6 +89,7 @@ export default function ProjectsPage() {
 
   const handleSave = async () => {
     if (!form.name) { toast({ title: "請填寫專案名稱", variant: "destructive" }); return; }
+    if (!form.departmentId) { toast({ title: "請選擇所屬部門", description: "每個專案都要有所屬部門", variant: "destructive" }); return; }
     const payload = { ...form, progress: Number(form.progress), departmentId: form.departmentId ? Number(form.departmentId) : null, parentId: form.parentId ? Number(form.parentId) : null };
     try {
       if (editing) {
@@ -141,8 +142,9 @@ export default function ProjectsPage() {
           entityEndpoint="projects"
           ids={batch.ids}
           batchFields={[
+            ACTIVE_BATCH_FIELD,
             {key:"status",label:"狀態",type:"select",options:[{value:"Open",label:"進行中"},{value:"Completed",label:"已完成"},{value:"Cancelled",label:"已取消"}]},
-            {key:"departmentId",label:"所屬部門",type:"select",clearable:true,options:selectableDepartments(departments).map((d: any) => ({ value: String(d.id), label: d.name }))},
+            {key:"departmentId",label:"所屬部門",type:"select",options:selectableDepartments(departments).map((d: any) => ({ value: String(d.id), label: d.name }))},
             // 移動專案：掛到某個主專案底下；清空＝變回獨立的主專案
             {key:"parentId",label:"主專案（移動專案）",type:"select",clearable:true,options:parentChoices().filter((p: any) => !batch.ids.includes(p.id)).map((p: any) => ({ value: String(p.id), label: projectLabel(p) }))},
           ] as BatchField[]}
@@ -236,9 +238,9 @@ export default function ProjectsPage() {
               </select>
               <p className="mt-1 text-xs text-muted-foreground">{!!editing && (projects || []).some((p: any) => p.parentId === editing.id) ? "這個專案底下已經有子專案，所以不能再掛到別的主專案底下。" : "每年都會辦的活動，可以建一個主專案（例如「夏令營」），每年各建一個子專案掛在它底下。主專案的損益會自動加總所有子專案。"}</p>
             </div>
-            <div><Label>所屬部門</Label>
+            <div><Label>所屬部門 *</Label>
               <LookupSelect className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={form.departmentId} onChange={F("departmentId")}>
-                <option value="">未分配</option>
+                <option value="">請選擇</option>
                 {selectableDepartments(departments, form.departmentId).map((department: any) => <option key={department.id} value={department.id}>{departmentLabel(department)}</option>)}
               </LookupSelect>
             </div>

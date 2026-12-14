@@ -1,3 +1,4 @@
+import { customerHit, useCustomerAliases } from "@/lib/customer-search";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { PageHeader } from "@/components/shared/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { DocWindow, DocSection } from "@/components/shared/doc-window";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Check, X, Ban, Eye, Trash2, Search } from "lucide-react";
+import { Plus, Check, X, Ban, Eye, Trash2, Search, Download } from "lucide-react";
 import { useBatchSelection } from "@/hooks/use-batch-selection";
 import { BatchActionBar, type BatchField } from "@/components/shared/batch-action-bar";
 import { CheckboxCell, CheckboxHeader } from "@/components/shared/checkbox-column";
@@ -16,6 +17,8 @@ import { useAutoReloadKey } from "@/lib/auto-refresh";
 import { ChangeRequestDialog } from "@/components/accounting/change-request-dialog";
 import { PaymentRequestForm, PaymentRequestView, RequestStatusBadge, PAYMENT_METHODS, type RequestDoc } from "@/components/accounting/payment-request-doc";
 import { PayAccountDialog, type PayAccountChoice } from "@/components/shared/pay-account-dialog";
+import { BankBatchDialog } from "@/components/shared/bank-batch-dialog";
+import { useAuth } from "@/contexts/auth-context";
 import { DateRangePresets } from "@/components/shared/date-range-presets";
 
 interface PaymentRequest {
@@ -40,10 +43,14 @@ function getMonthRange() {
 }
 
 export default function PaymentRequestsPage() {
+  useCustomerAliases();
   const reloadKey = useAutoReloadKey();
   const [requests, setRequests] = useState<PaymentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
+  const [bankFile, setBankFile] = useState(false);
+  const { user } = useAuth();
+  const canPay = ["owner", "admin", "finance_admin", "accountant", "super_admin"].includes(user?.role || "");
   const [detailItem, setDetailItem] = useState<PaymentRequestDetail | null>(null);
   const [askDelete, setAskDelete] = useState(false);
   const [editRemarks, setEditRemarks] = useState("");
@@ -65,7 +72,7 @@ export default function PaymentRequestsPage() {
       if (!open && dateTo && r.requestDate > dateTo) return false;
       if (searchText) {
         const q = searchText.toLowerCase();
-        if (!(r.requestNumber.toLowerCase().includes(q) || (r.customerName || "").toLowerCase().includes(q) || (r.supplierName || "").toLowerCase().includes(q) || (r.remarks || "").toLowerCase().includes(q) || (r.projectName || "").toLowerCase().includes(q))) return false;
+        if (!(r.requestNumber.toLowerCase().includes(q) || customerHit(r.customerName, q) || (r.supplierName || "").toLowerCase().includes(q) || (r.remarks || "").toLowerCase().includes(q) || (r.projectName || "").toLowerCase().includes(q))) return false;
       }
       return true;
     });
@@ -176,7 +183,8 @@ export default function PaymentRequestsPage() {
           onComplete={() => fetchAll()}
         />
       )}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {canPay && batch.count > 0 && <Button variant="outline" onClick={() => setBankFile(true)}><Download className="h-4 w-4 mr-1" />匯出網銀付款檔（{batch.count} 筆）</Button>}
         <Button onClick={() => setOpen(true)} data-testid="button-new-payment-request"><Plus className="h-4 w-4 mr-1" />新增付款申請</Button>
       </div>
       {/* 跟「我的申請」是同一張表單 */}
@@ -339,6 +347,7 @@ export default function PaymentRequestsPage() {
           onSubmitted={() => { fetchAll(); viewDetail(detailItem.id); }}
           description={<>要刪除付款申請 <b>{detailItem.requestNumber}</b>（{detailItem.requestDate}，${detailItem.amount.toLocaleString()}）。這張單開出來的分錄、沖銷分錄會一起刪，對應的發票恢復成未付。只是付錯了、想留紀錄的話，請用「作廢」。</>} />
       )}
+      <BankBatchDialog open={bankFile} onOpenChange={setBankFile} kind="payment-requests" ids={batch.ids.map(Number)} />
       <PayAccountDialog
         open={!!paying}
         onOpenChange={(o) => { if (!o) setPaying(null); }}
@@ -352,6 +361,7 @@ export default function PaymentRequestsPage() {
             ? { label: "記到哪個科目", types: ["Income", "Liability"], hint: "這筆沒有對應發票：先收的款項選「預收貨款」，直接認列選收入科目。" }
             : { label: "費用科目", types: ["Expense"], hint: "這筆沒有對應發票，帳上沒有應付帳款可沖，請選這筆錢的費用科目。" })
           : undefined}
+        bankFee={paying && paying.partyType !== "Customer" ? {} : undefined}
         onConfirm={confirmPay}
       />
     </div>

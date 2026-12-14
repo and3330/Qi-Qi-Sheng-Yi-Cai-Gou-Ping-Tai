@@ -1,14 +1,18 @@
 import { z } from "zod/v4";
 import { and, eq, ne } from "drizzle-orm";
+import { agingParts } from "../lib/payment-terms";
+import { daysSince, unbilledOrderReceivables } from "../lib/unbilled-receivables";
 import { db, currentTenantId, aiDraftDocumentsTable, aiCustomerDraftsTable, customersTable, invoicesTable } from "@workspace/erp-db";
 import reports from "../routes/reports";
-import { date, id, money, docTypeSchema, draftPayloadSchemas, validateDraft } from "./drafts";
+import { date, id, money, docTypeSchema, draftPayloadSchemas, salesInvoiceDraftProblem, validateDraft } from "./drafts";
 import { getDocument, searchDocuments, searchCustomers } from "./document-reads";
 import { createCustomerDraftArgs, toCustomerDraftPayload, validateCustomerDraft } from "./customer-drafts";
 import { adminToolSchemas, erpRequest, getQuotationPdf, listEndpoints, sendQuotationPdf } from "./admin-tools";
 import { currentAgent } from "./agent-caps";
 import { whoAmI } from "./user-identity";
-import { createCustomerDirect, createQuotationDirect, directToolSchemas, listUnmatchedBankEntries, matchBankEntry, previewInvoiceEmail, requestQuotationEmail, requestInvoiceEmail } from "./direct-tools";
+import { bankToolSchemas, autoMatchBankStatement, getBankEntryCandidates, getBankStatement, importBankStatement, listBankStatements, listSalesOrderOptions, postBankEntries, setBankStatementStatus, undoBankEntryPosting, unmatchBankEntry } from "./bank-tools";
+import { listOrdersToShip, shipSalesOrder, shippingToolSchemas } from "./shipping-tools";
+import { confirmCustomerDraft, createCustomerDirect, createQuotationDirect, createSalesOrderDirect, directToolSchemas, listUnmatchedBankEntries, matchBankEntry, previewInvoiceEmail, requestQuotationEmail, requestInvoiceEmail } from "./direct-tools";
 
 const documentType = z.enum(["invoices", "vouchers", "quotations", "sales_orders"]);
 const shortText = z.string().max(200);
@@ -19,7 +23,7 @@ export const toolSchemas = {
   search_documents: z.object({ type: documentType, keyword: shortText.optional(), status: shortText.optional(), date_from: date.optional(), date_to: date.optional(), limit: z.number().int().min(1).max(50).default(20) }).strict(),
   get_document: z.object({ type: documentType, id }).strict(),
   search_customers: z.object({ keyword: z.string().trim().max(100).optional(), limit: z.number().int().min(1).max(50).default(50) }).strict(),
-  create_receipt_draft: z.object({ customer_id: id, date, account_id: id, lines: z.array(z.object({ invoice_id: id.optional(), sales_order_id: id.optional(), amount: money }).strict()
+  create_receipt_draft: z.object({ customer_id: id, date, account_id: id, fee_account_id: id.optional(), lines: z.array(z.object({ invoice_id: id.optional(), sales_order_id: id.optional(), amount: money, fee: money.optional() }).strict()
     .refine(row => (row.invoice_id === undefined) !== (row.sales_order_id === undefined), "Each line needs exactly one of invoice_id or sales_order_id")).min(1).max(100), description: z.string().max(500) }).strict(),
   create_document_draft: z.discriminatedUnion("doc_type", [
     z.object({ doc_type: z.literal("quotation"), payload: draftPayloadSchemas.quotation }).strict(),
@@ -33,6 +37,9 @@ export const toolSchemas = {
   create_customer: createCustomerDraftArgs,
   create_quotation: draftPayloadSchemas.quotation,
   ...directToolSchemas,
+  ...shippingToolSchemas,
+  // 銀行對帳整套流程、開銷貨訂單前查類別／專案／部門
+  ...bankToolSchemas,
   // 全權身分：操作所有模組、報價單 PDF
   ...adminToolSchemas,
 };
@@ -73,19 +80,34 @@ async function receivables(days?: number, customer?: number) {
     id: invoicesTable.id, invoiceNumber: invoicesTable.invoiceNumber,
     customerId: invoicesTable.customerId, dueDate: invoicesTable.dueDate,
     invoiceDate: invoicesTable.invoiceDate, outstandingAmount: invoicesTable.outstandingAmount,
+    paidAmount: invoicesTable.paidAmount, paymentSchedule: invoicesTable.paymentSchedule,
   }).from(invoicesTable).where(and(eq(invoicesTable.invoiceType,"Sales"),ne(invoicesTable.status,"Paid"),ne(invoicesTable.status,"Cancelled"),ne(invoicesTable.status,"WrittenOff"))).orderBy(invoicesTable.id);
   const customers = await db.select({id:customersTable.id,name:customersTable.name}).from(customersTable);
   const names = new Map(customers.map(c => [c.id,c.name]));
   const totals = {current:0,d30:0,d60:0,d90:0,d120:0,total:0};
-  const details = invoices.filter(row => Number(row.outstandingAmount)>0).map(row => {
-    const overdueDays = Math.max(0,Math.floor((new Date(report.asOfDate).getTime()-new Date(row.dueDate || row.invoiceDate).getTime())/86400000));
+  const bucketOf = (days: number) => days<=0 ? "current" as const : days<=30 ? "d30" as const : days<=60 ? "d60" as const : days<=90 ? "d90" as const : "d120" as const;
+  const add = (days: number, amount: number) => { totals[bucketOf(days)] += amount; totals.total += amount; };
+  // 發票：有分期排程的每一期各自歸到自己的帳齡區間（跟報表同一個算法）；這一列的逾期天數取最早到期的那一期
+  const invoiceRows = invoices.filter(row => Number(row.outstandingAmount)>0).map(({ paidAmount, paymentSchedule, ...row }) => {
     const amount = Number(row.outstandingAmount);
-    const bucket = overdueDays<=0 ? "current" : overdueDays<=30 ? "d30" : overdueDays<=60 ? "d60" : overdueDays<=90 ? "d90" : "d120";
-    totals[bucket] += amount; totals.total += amount;
-    return {...row,customerName:names.get(row.customerId ?? 0) ?? "未指定",overdueDays};
+    let overdueDays = 0;
+    for (const part of agingParts({ dueDate: row.dueDate, invoiceDate: row.invoiceDate, paidAmount, paymentSchedule: paymentSchedule as any }, amount, report.asOfDate)) {
+      const days = Math.max(0,Math.floor((new Date(report.asOfDate).getTime()-new Date(part.dueDate).getTime())/86400000));
+      add(days, part.amount);
+      overdueDays = Math.max(overdueDays, days);
+    }
+    return {...row,kind:"invoice" as const,salesOrderId:null as number|null,salesOrderNumber:null as string|null,customerName:names.get(row.customerId ?? 0) ?? "未指定",overdueDays};
   });
+  // 還沒開發票的未收銷貨單（含 Ecount 搬來的歷史單）：報表也算在應收裡，從單據日期起算
+  const orderRows = (await unbilledOrderReceivables(db)).map(order => {
+    const overdueDays = daysSince(order.orderDate, report.asOfDate);
+    add(overdueDays, order.outstanding);
+    return {id:null as number|null,invoiceNumber:null as string|null,customerId:order.customerId as number|null,dueDate:null as string|null,invoiceDate:order.orderDate,outstandingAmount:order.outstanding.toFixed(2),
+      kind:"sales_order" as const,salesOrderId:order.id as number|null,salesOrderNumber:order.orderNumber as string|null,customerName:names.get(order.customerId ?? 0) ?? "未指定",overdueDays};
+  });
+  const details = [...invoiceRows, ...orderRows];
   for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
-    if (Math.abs(totals[key]-Number(report.summary[key]))>0.001) throw new Error("AR report detail reconciliation failed");
+    if (Math.abs(totals[key]-Number(report.summary[key]))>0.01) throw new Error("AR report detail reconciliation failed");
   }
   const filtered = details.filter(row => (customer === undefined || row.customerId === customer) && (days === undefined || row.overdueDays>=days));
   return {asOfDate:report.asOfDate,basis:"reports/ar-aging",sourceSummary:report.summary,rows:filtered.slice(0,500),totalMatching:filtered.length,limit:500,truncated:filtered.length>500};
@@ -117,8 +139,11 @@ export async function executeTool(name: ToolName, raw: unknown): Promise<unknown
       const type = name === "create_receipt_draft" ? "receipt" : docTypeSchema.parse(p.doc_type);
       const payload = name === "create_receipt_draft" ? {
         voucherType: "收款單", voucherDate: p.date, customerId: p.customer_id, accountId: p.account_id,
-        description: p.description, items: p.lines.map((row: any) => (row.sales_order_id !== undefined ? { salesOrderId: row.sales_order_id, amount: row.amount } : { invoiceId: row.invoice_id, amount: row.amount })),
+        description: p.description, ...(p.fee_account_id !== undefined ? { feeAccountId: p.fee_account_id } : {}),
+        items: p.lines.map((row: any) => ({ ...(row.sales_order_id !== undefined ? { salesOrderId: row.sales_order_id } : { invoiceId: row.invoice_id }), amount: row.amount, ...(row.fee !== undefined ? { fee: row.fee } : {}) })),
       } : p.payload;
+      // 發票一定要從銷貨訂單開：訂單不存在、還是草稿、已開完，都把原因講清楚讓助理回去問人
+      if (type === "sales_invoice") { const problem = await salesInvoiceDraftProblem(payload); if (problem) return { ok: false, error: problem }; }
       await validateDraft(type,payload);
       const [draft] = await db.insert(aiDraftDocumentsTable).values({ tenantId, docType: type, payload, summary: `${type} draft awaiting human approval` }).returning({ id: aiDraftDocumentsTable.id, status: aiDraftDocumentsTable.status, summary: aiDraftDocumentsTable.summary });
       return draft;
@@ -131,9 +156,23 @@ export async function executeTool(name: ToolName, raw: unknown): Promise<unknown
       return draft;
     }
     case "create_customer": return createCustomerDirect(p);
+    case "confirm_customer_draft": return confirmCustomerDraft(p);
+    case "list_orders_to_ship": return listOrdersToShip(p);
+    case "ship_sales_order": return shipSalesOrder(p);
     case "create_quotation": return createQuotationDirect(p);
+    case "create_sales_order": return createSalesOrderDirect(p);
     case "list_unmatched_bank_entries": return listUnmatchedBankEntries(p);
     case "match_bank_entry": return matchBankEntry(p);
+    case "list_bank_statements": return listBankStatements();
+    case "get_bank_statement": return getBankStatement(p);
+    case "import_bank_statement": return importBankStatement(p);
+    case "auto_match_bank_statement": return autoMatchBankStatement(p);
+    case "get_bank_entry_candidates": return getBankEntryCandidates(p);
+    case "unmatch_bank_entry": return unmatchBankEntry(p);
+    case "post_bank_entries": return postBankEntries(p);
+    case "undo_bank_entry_posting": return undoBankEntryPosting(p);
+    case "set_bank_statement_status": return setBankStatementStatus(p);
+    case "list_sales_order_options": return listSalesOrderOptions(p);
     case "preview_invoice_email": return previewInvoiceEmail(p);
     case "request_quotation_email": return requestQuotationEmail(p);
     case "request_invoice_email": return requestInvoiceEmail(p);

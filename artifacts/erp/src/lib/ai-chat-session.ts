@@ -13,7 +13,7 @@ export interface ChatAnswer {
 export interface Pending {
   token: string;
   summary: string;
-  items: Array<{ label: string; detail: string; sensitive?: string }>;
+  items: Array<{ label: string; detail: string; facts?: Array<{ label: string; value: string }>; sensitive?: string }>;
 }
 export type PendingState = "waiting" | "running" | "approved" | "cancelled" | "expired";
 export interface Message {

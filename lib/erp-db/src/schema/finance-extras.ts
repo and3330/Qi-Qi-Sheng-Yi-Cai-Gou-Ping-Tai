@@ -71,16 +71,21 @@ export const materialRequestsTable = pgTable("material_requests", {
   uniqueIndex("material_requests_number_unique").on(t.tenantId, t.requestNumber),
 ]);
 
-/** 預算：每個會計科目每個月的預算金額 */
+/**
+ * 預算：每個會計科目每個月的預算金額。
+ * departmentId、projectId 都空白＝全公司的預算；填部門＝那個部門的預算；填專案＝那個專案的預算。
+ */
 export const budgetsTable = pgTable("budgets", {
   tenantId: integer("tenant_id").notNull().default(sql`(current_setting('app.tenant_id'::text))::integer`),
   id: serial("id").primaryKey(),
   fiscalYear: integer("fiscal_year").notNull(),
   accountId: integer("account_id").notNull(),
+  departmentId: integer("department_id"),
+  projectId: integer("project_id"),
   month: integer("month").notNull(),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
   updatedBy: text("updated_by"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  uniqueIndex("budgets_year_account_month_unique").on(t.tenantId, t.fiscalYear, t.accountId, t.month),
+  uniqueIndex("budgets_scope_unique").on(t.tenantId, t.fiscalYear, t.accountId, t.month, sql`COALESCE(${t.departmentId}, 0)`, sql`COALESCE(${t.projectId}, 0)`),
 ]);

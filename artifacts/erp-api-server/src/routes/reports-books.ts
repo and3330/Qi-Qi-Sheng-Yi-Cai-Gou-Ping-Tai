@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Response } from "express";
-import { db, journalEntriesTable, accountsTable, projectsTable, departmentsTable, legacyDocumentsTable, invoicesTable } from "@workspace/erp-db";
-import { and, eq, gte, isNotNull, lte, ne, type SQL } from "drizzle-orm";
+import { db, journalEntriesTable, accountsTable, projectsTable, departmentsTable, legacyDocumentsTable, invoicesTable, salesOrdersTable, vouchersTable } from "@workspace/erp-db";
+import { and, eq, gte, isNotNull, lte, ne, sql, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middleware/require-auth";
 import { finiteReportNumber, safeJournalLines, validateReportQuery } from "./report-guards";
 import {
@@ -10,6 +10,7 @@ import {
 import {
   accountDailyChanges, accountingSummary, accountPartyBalances, partyTransactions, accountMovements, balanceAging, cashFlowSummary, fundMovements, fundStatus,
   isFundAccount, isPayable, isReceivable, isSalesTax, monthlyPartyTotals, monthlyProfitLoss, vatBook, voucherTotals, type SumKey,
+  effectiveVoucherEntries,
 } from "../lib/business-reports";
 import { isDebitNature } from "../lib/account-books";
 
@@ -264,7 +265,9 @@ router.get("/reports/books/vouchers", ...access, async (req, res): Promise<void>
   const { list, map } = await loadAccounts();
   const { entries } = await loadEntries(q, { fromStart: true });
   const kind = q.kind === "payment" || q.kind === "advance" ? q.kind : "receipt";
-  let rows = voucherTotals(entries, map, kind, new Set(list.filter(isFundAccount).map(a => a.id)), q.startDate!, q.endDate!, await dimensionNames());
+  // 已沖銷的原分錄和沖銷分錄不算收付款（作廢、修改留下的軌跡），只列現在有效的
+  const reversed = await db.select({ id: journalEntriesTable.id }).from(journalEntriesTable).where(eq(journalEntriesTable.status, "Reversed"));
+  let rows = voucherTotals(effectiveVoucherEntries(entries, new Set(reversed.map(r => r.id))), map, kind, new Set(list.filter(isFundAccount).map(a => a.id)), q.startDate!, q.endDate!, await dimensionNames());
   if (q.party) rows = rows.filter(r => r.party.includes(q.party!));
   if (q.reference) rows = rows.filter(r => r.reference.includes(q.reference!));
   res.json({ rows, total: Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100, totalFee: Math.round(rows.reduce((s, r) => s + r.fee, 0) * 100) / 100 });
@@ -282,8 +285,19 @@ router.get("/reports/books/vat", ...access, async (req, res): Promise<void> => {
   const legacyNo = new Map(legacy.map(d => [d.docNumber, (d.lines ?? []).map(l => l["發票號碼"]).filter(Boolean).join("、")]));
   const inv = await db.select({ je: invoicesTable.journalEntryId, gov: invoicesTable.govInvoiceNumber, ecpay: invoicesTable.ecpayInvoiceNumber }).from(invoicesTable).where(isNotNull(invoicesTable.journalEntryId));
   const invNo = new Map(inv.map(i => [i.je as number, i.ecpay || i.gov || ""]));
+  // 外部串接進來的訂單（例如 AI 大學）：發票是對方網站開的，號碼記在銷貨單上
+  const external = await db.select({ je: salesOrdersTable.journalEntryId, no: sql<string>`${salesOrdersTable.extraFields}->>'invoiceNumber'` }).from(salesOrdersTable)
+    .where(and(isNotNull(salesOrdersTable.journalEntryId), sql`${salesOrdersTable.extraFields}->>'invoiceNumber' is not null`));
+  const externalNo = new Map(external.map(o => [o.je as number, o.no || ""]));
+  // 付款單上填的廠商發票號碼（進項）
+  const paid = await db.select({ je: vouchersTable.journalEntryId, items: vouchersTable.items }).from(vouchersTable)
+    .where(and(isNotNull(vouchersTable.journalEntryId), sql`${vouchersTable.items}::text like '%vendorInvoiceNumber%'`));
+  for (const v of paid) {
+    const numbers = (Array.isArray(v.items) ? (v.items as any[]) : []).map(it => String(it?.vendorInvoiceNumber ?? "").trim()).filter(Boolean);
+    if (numbers.length > 0) externalNo.set(v.je as number, Array.from(new Set(numbers)).join("、"));
+  }
   const kind = q.kind === "sales" || q.kind === "purchase" ? q.kind : "all";
-  let rows = vatBook(entries, map, kind, q.startDate!, q.endDate!, (e, ref) => legacyNo.get(ref) || invNo.get(e.id) || "");
+  let rows = vatBook(entries, map, kind, q.startDate!, q.endDate!, (e, ref) => legacyNo.get(ref) || invNo.get(e.id) || externalNo.get(e.id) || "");
   if (q.party) rows = rows.filter(r => r.party.includes(q.party!));
   if (q.invoiceNumber) rows = rows.filter(r => r.invoiceNumber.includes(q.invoiceNumber!));
   const sum = (k: "sales" | "purchase", f: "net" | "tax") => Math.round(rows.filter(r => r.kind === k).reduce((s, r) => s + r[f], 0) * 100) / 100;

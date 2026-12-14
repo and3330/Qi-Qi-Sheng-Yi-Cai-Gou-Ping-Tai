@@ -11,9 +11,10 @@ export const serviceFeesTable = pgTable("service_fees", {
   tenantId: integer("tenant_id").notNull().default(sql`(current_setting('app.tenant_id'::text))::integer`),
   id: serial("id").primaryKey(),
   feeNumber: text("fee_number").notNull(),
-  // teacher：外聘講師（老師管理）；employee：自家員工
+  // teacher：外聘講師（老師管理）；employee：自家員工；supplier：供應商（個人或公司，例如外部串接來的主播）
   payeeType: text("payee_type").notNull(),
   teacherId: integer("teacher_id"),
+  supplierId: integer("supplier_id"),
   employeeId: integer("employee_id"),
   payeeName: text("payee_name").notNull(),
   salesOrderId: integer("sales_order_id"),
@@ -43,3 +44,31 @@ export const serviceFeesTable = pgTable("service_fees", {
 ]);
 
 export type ServiceFee = typeof serviceFeesTable.$inferSelect;
+
+/**
+ * 服務費的分次匯款（老闆 2026-12-09）：單筆轉帳有上限，實付金額超過門檻就拆成好幾筆、隔幾天匯一筆。
+ * 代扣稅款與補充保費照整筆服務費算，全部掛在第一筆；每一筆付款時各開一張傳票。
+ * 沒超過門檻的服務費也有一列（一次付清），付款流程只有一套。
+ */
+export const serviceFeePaymentsTable = pgTable("service_fee_payments", {
+  tenantId: integer("tenant_id").notNull().default(sql`(current_setting('app.tenant_id'::text))::integer`),
+  id: serial("id").primaryKey(),
+  serviceFeeId: integer("service_fee_id").notNull(),
+  seq: integer("seq").notNull(),
+  dueDate: text("due_date").notNull(),
+  // 這一次實際匯出去的金額
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  // 這一次一併認列的代扣（只有第一筆有）
+  withholdingTax: numeric("withholding_tax", { precision: 12, scale: 2 }).notNull().default("0"),
+  nhiSupplement: numeric("nhi_supplement", { precision: 12, scale: 2 }).notNull().default("0"),
+  // Planned 預定、Paid 已匯、Cancelled 服務費作廢後取消
+  status: text("status").notNull().default("Planned"),
+  paidDate: text("paid_date"),
+  journalEntryId: integer("journal_entry_id"),
+  paidBy: text("paid_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("service_fee_payments_seq_unique").on(t.tenantId, t.serviceFeeId, t.seq),
+]);
+
+export type ServiceFeePayment = typeof serviceFeePaymentsTable.$inferSelect;

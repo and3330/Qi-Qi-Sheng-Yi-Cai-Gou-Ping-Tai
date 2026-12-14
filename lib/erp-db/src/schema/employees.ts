@@ -19,6 +19,12 @@ export const employeesTable = pgTable("employees", {
   salary: numeric("salary", { precision: 12, scale: 2 }),
   healthInsuranceDependents: integer("health_insurance_dependents").notNull().default(0),
   pensionSelfRate: integer("pension_self_rate").notNull().default(0),
+  // 申報的投保薪資（勞保／健保／勞退可以不同）；沒填就用「本薪＋列入投保的固定津貼」查級距
+  laborInsuredSalary: integer("labor_insured_salary"),
+  healthInsuredSalary: integer("health_insured_salary"),
+  pensionInsuredSalary: integer("pension_insured_salary"),
+  // 每月薪資所得扣繳稅額（人資查扣繳稅額表後填；沒填 = 不扣）
+  incomeTaxWithholding: integer("income_tax_withholding"),
   shiftTypeId: integer("shift_type_id"),
   // 職級（職級管理的清單）；職級上設定的薪資範圍用來提醒薪資是否落在範圍內
   gradeId: integer("grade_id"),
@@ -29,6 +35,11 @@ export const employeesTable = pgTable("employees", {
   birthDate: text("birth_date"),
   emergencyContact: text("emergency_contact"),
   emergencyPhone: text("emergency_phone"),
+  // 薪資匯款帳戶（老闆 2026-12-10）：網銀整批付款檔要用。只有人資與財務看得到，不放進一般的員工清單
+  bankName: text("bank_name"),
+  bankCode: text("bank_code"),
+  bankAccountNumber: text("bank_account_number"),
+  bankAccountName: text("bank_account_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => [

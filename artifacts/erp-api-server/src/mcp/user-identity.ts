@@ -39,7 +39,10 @@ export async function buildUserProfile(tenantId: number, user: ActingUser): Prom
   if (full) { mcpRole = "admin"; tools = uniq([...ROLE_TOOLS.admin, ...GENERAL_TOOLS]); }
   else if (!customRole && (user.role === "finance_admin" || user.role === "accountant")) { mcpRole = "finance"; tools = uniq([...ROLE_TOOLS.finance, ...GENERAL_TOOLS]); }
   else if (!customRole && user.role === "sales") { mcpRole = "sales"; tools = uniq([...ROLE_TOOLS.sales, ...GENERAL_TOOLS, "get_quotation_pdf"]); }
-  return { user, roleLabel: ROLE_LABEL[user.role] || user.role, customRole, full, grid, mcpRole, tools };
+  const profile: UserProfile = { user, roleLabel: ROLE_LABEL[user.role] || user.role, customRole, full, grid, mcpRole, tools };
+  // 開銷貨單草稿：只要這個人的角色本來就能在 ERP 新增銷貨單（含自訂角色），就給這個工具
+  if (!profile.tools.includes("create_sales_order") && userEndpointDenial(profile, "POST", "/sales-orders") === null) profile.tools = [...profile.tools, "create_sales_order", "list_sales_order_options"];
+  return profile;
 }
 
 /** 員工自助帳號的白名單是一支中介層：模擬跑一次看會不會被擋 */
@@ -56,6 +59,42 @@ export function userEndpointDenial(profile: UserProfile, method: string, path: s
   if (profile.full) return null;
   if (profile.user.role === "employee") return employeeAllows(profile.user, method, path) ? null : "員工自助帳號只能用打卡、請假、薪資單與自己的申請";
   return customRoleDenial({ name: profile.customRole?.name ?? profile.roleLabel, permissions: profile.grid ?? {} }, method, path);
+}
+
+/**
+ * 直接寫資料庫的專用工具，對應到 ERP 畫面上同一件事的端點。
+ * 角色的「角色與權限」勾選表被老闆改過時，專用工具也要跟著擋，不能比自己登入 ERP 操作還寬（2026-12-06）。
+ * 草稿工具不在這裡：草稿要人在 ERP 確認才生效，確認的人照自己的權限把關。
+ */
+const DOCUMENT_ENDPOINT: Record<string, string> = { invoices: "/invoices", vouchers: "/vouchers", quotations: "/quotations", sales_orders: "/sales-orders" };
+export function toolEndpoint(name: string, args: any): [string, string] | null {
+  switch (name) {
+    case "get_finance_summary": return ["GET", "/reports/income-statement"];
+    case "list_receivables": case "list_overdue_customers": return ["GET", "/reports/ar-aging"];
+    case "search_documents": case "get_document": return DOCUMENT_ENDPOINT[String(args?.type)] ? ["GET", DOCUMENT_ENDPOINT[String(args?.type)]] : null;
+    case "search_customers": return ["GET", "/customers"];
+    case "create_customer": case "confirm_customer_draft": return ["POST", "/customers"];
+    case "create_quotation": return ["POST", "/quotations"];
+    case "list_orders_to_ship": return ["GET", "/delivery-notes"];
+    case "ship_sales_order": return ["POST", "/delivery-notes"];
+    case "list_unmatched_bank_entries": case "list_bank_statements": case "get_bank_statement": return ["GET", "/bank-statements"];
+    case "get_bank_entry_candidates": return ["GET", "/bank-reconciliation/entries/1/candidates"];
+    case "match_bank_entry": case "unmatch_bank_entry": return ["PATCH", "/bank-reconciliation/entries/1/match"];
+    case "import_bank_statement": return ["POST", "/bank-statements/import"];
+    case "auto_match_bank_statement": return ["POST", "/bank-reconciliation/auto-match/1"];
+    case "post_bank_entries": return ["POST", "/bank-reconciliation/post-batch"];
+    case "undo_bank_entry_posting": return ["DELETE", "/bank-reconciliation/entries/1/journal"];
+    case "set_bank_statement_status": return ["PATCH", "/bank-statements/1/status"];
+    case "create_sales_order": return ["POST", "/sales-orders"];
+    case "list_sales_order_options": return ["GET", "/order-templates"];
+    case "preview_invoice_email": case "request_invoice_email": return ["GET", "/invoices"];
+    case "request_quotation_email": case "get_quotation_pdf": case "send_quotation_pdf": return ["GET", "/quotations"];
+    default: return null;
+  }
+}
+export function toolDenial(profile: UserProfile, name: string, args: unknown): string | null {
+  const endpoint = toolEndpoint(name, args);
+  return endpoint ? userEndpointDenial(profile, endpoint[0], endpoint[1]) : null;
 }
 
 const ACTION_LABEL: Record<string, string> = { view: "檢視", create: "新增", edit: "修改", delete: "刪除" };

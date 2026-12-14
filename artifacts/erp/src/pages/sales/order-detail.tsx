@@ -19,6 +19,7 @@ import { useAutoReloadKey } from "@/lib/auto-refresh";
 import { LookupSelect } from "@/components/shared/lookup-select";
 import { SalesOrderFormDialog } from "@/components/sales/sales-order-edit-dialog";
 import { Pencil } from "lucide-react";
+import { SubstituteRecordsCard } from "@/components/sales/substitute-records";
 
 /** 條列式的資料清單：左邊欄位名稱、右邊內容；沒填的不顯示 */
 function DetailList({ rows, emptyText = "沒有資料" }: { rows: Array<[string, string | number | null | undefined]>; emptyText?: string }) {
@@ -165,6 +166,7 @@ export default function SalesOrderDetail() {
   const [editFocus, setEditFocus] = useState<"items" | null>(null);
   const [editReload, setEditReload] = useState(0);
   const [loading, setLoading] = useState(true);
+  const loadedIdRef = useRef<string | null>(null);
   const [deptName, setDeptName] = useState("");
   const [projName, setProjName] = useState("");
   const [handlerName, setHandlerName] = useState("");
@@ -189,12 +191,15 @@ export default function SalesOrderDetail() {
   useEffect(() => {
     if (!params?.id) return;
     const load = async () => {
-      setLoading(true);
+      // 只有第一次載入（或換了一張單）才整頁顯示載入中；資料變更後的重新整理在背景做，
+      // 不然開著的編輯視窗會被整個卸掉、填到一半的內容不見
+      if (loadedIdRef.current !== String(params.id)) setLoading(true);
       try {
         const res = await fetch(api(`sales-orders/${params.id}`));
         if (res.ok) {
           const data = await res.json();
           setOrder(data);
+          loadedIdRef.current = String(params.id);
 
           const [dRes, pRes, eRes, tRes] = await Promise.all([
             fetch(api("departments")),
@@ -360,13 +365,14 @@ export default function SalesOrderDetail() {
   }
 
   const items = Array.isArray(order.items) ? order.items : [];
-  const statusActions: Array<{ next: string; label: string; danger?: boolean }> = (({
+  const statusActions: Array<{ next: string; label: string; danger?: boolean; outline?: boolean }> = (({
     Draft: [{ next: "Confirmed", label: "成立訂單" }, { next: "Cancelled", label: "取消訂單", danger: true }],
-    Confirmed: [{ next: "To Deliver", label: "轉待出貨" }, { next: "Cancelled", label: "取消訂單", danger: true }],
-    "To Deliver": [{ next: "Cancelled", label: "取消訂單", danger: true }],
-  }) as Record<string, Array<{ next: string; label: string; danger?: boolean }>>)[order.status] || [];
+    Confirmed: [{ next: "To Deliver", label: "轉待出貨" }, { next: "Draft", label: "退回草稿", outline: true }, { next: "Cancelled", label: "取消訂單", danger: true }],
+    "To Deliver": [{ next: "Draft", label: "退回草稿", outline: true }, { next: "Cancelled", label: "取消訂單", danger: true }],
+  }) as Record<string, Array<{ next: string; label: string; danger?: boolean; outline?: boolean }>>)[order.status] || [];
   const changeStatus = async (next: string, override = false): Promise<void> => {
     if (next === "Cancelled" && !override && !window.confirm("確定取消這張銷貨單？已經入的帳會一起沖掉。")) return;
+    if (next === "Draft" && !window.confirm("確定把這張銷貨單退回草稿？已經入的帳會先沖掉，改完重新成立時再入帳。")) return;
     setStatusBusy(true);
     try {
       const res = await fetch(api(`sales-orders/${order.id}`), {
@@ -389,6 +395,9 @@ export default function SalesOrderDetail() {
   };
 
   const isLegacy = order.orderSource === "ecount";
+  // 已經開立發票（沒取消、沒作廢）的銷貨單不能再更動（老闆 2026-12-07）
+  const lockingInvoices = isLegacy ? [] : activeInvoices.filter((i: any) => !i.ecpayVoidedAt);
+  const invoiceLocked = lockingInvoices.length > 0;
   // 明細有拆未稅與營業稅（從 Ecount 搬來的單）才多顯示那三欄
   const hasTaxSplit = Array.isArray(order.items) && order.items.some((i: any) => Number(i?.netAmount) || Number(i?.taxAmount));
   // 從清單按「編輯」過來（網址帶 ?edit=1）：直接打開編輯視窗
@@ -442,10 +451,12 @@ export default function SalesOrderDetail() {
           <h1 className="text-2xl font-bold">銷貨單明細</h1>
           <p className="text-sm text-muted-foreground">{order.orderNumber}</p>
         </div>
+        {!invoiceLocked && (
         <Button variant="outline" size="sm" onClick={() => openEdit()} data-testid="button-edit-order">
           <Pencil size={14} className="mr-1" />編輯
         </Button>
-        {order.status === "Draft" && !isLegacy && (
+        )}
+        {order.status === "Draft" && !isLegacy && !invoiceLocked && (
           <Button variant="outline" size="sm" onClick={() => openEdit("items")} data-testid="button-edit-order-items">編輯品項</Button>
         )}
         <Button variant="outline" size="sm" onClick={openPrint} data-testid="button-print-order">
@@ -454,14 +465,19 @@ export default function SalesOrderDetail() {
         <Button variant="outline" size="sm" onClick={() => setEmailOpen(true)} data-testid="button-email-order">
           <Mail size={14} className="mr-1" />寄送明細
         </Button>
-        {statusActions.map(action => (
-          <Button key={action.next} size="sm" variant={action.danger ? "ghost" : "default"} className={action.danger ? "text-red-600 dark:text-red-400" : undefined} disabled={statusBusy} onClick={() => changeStatus(action.next)} data-testid={`button-status-${action.next}`}>{action.label}</Button>
+        {statusActions.filter(action => !invoiceLocked || (action.next !== "Cancelled" && action.next !== "Draft")).map(action => (
+          <Button key={action.next} size="sm" variant={action.danger ? "ghost" : action.outline ? "outline" : "default"} className={action.danger ? "text-red-600 dark:text-red-400" : undefined} disabled={statusBusy} onClick={() => changeStatus(action.next)} data-testid={`button-status-${action.next}`}>{action.label}</Button>
         ))}
         <Badge variant={order.status === "Completed" ? "default" : order.status === "Cancelled" ? "destructive" : "secondary"} className="text-sm px-3 py-1">
           {statusMap[order.status] || order.status}
         </Badge>
       </div>
 
+      {invoiceLocked && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200" data-testid="banner-invoice-locked">
+          這張銷貨單已經開立發票（{lockingInvoices.slice(0, 3).map((i: any) => i.ecpayInvoiceNumber || i.invoiceNumber).join("、")}{lockingInvoices.length > 3 ? ` 等 ${lockingInvoices.length} 張` : ""}），內容不能再更動，也不能取消。要改請先把發票作廢。出貨、收款不受影響。
+        </div>
+      )}
       {isLegacy && (
         <div className="rounded-md border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
           這是從舊系統 Ecount 搬過來的歷史銷貨單{order.extraFields?.legacyDocNumber ? `（原單號 ${order.extraFields.legacyDocNumber}）` : ""}。可以補標題、專案、部門、備註與課程資訊；金額、品項、客戶不能改，因為帳已經入過了。
@@ -505,6 +521,8 @@ export default function SalesOrderDetail() {
               ["交易類型", order.transactionType],
               ["預計交貨日", order.deliveryDate],
               ["訂單模板", order.templateName],
+              ["外部發票號碼", order.extraFields?.invoiceNumber],
+              ["外部訂單編號", order.extraFields?.externalOrderNumber],
               ["訂單來源", order.orderSource ? (SOURCE_LABELS[order.orderSource] || order.orderSource) : null],
             ]} />
           </CardContent>
@@ -596,8 +614,14 @@ export default function SalesOrderDetail() {
                 {items.length > 0 && (
                   <TableRow className="text-sm text-muted-foreground">
                     <TableCell colSpan={hasTaxSplit ? 11 : 8}>
-                      成本 = 商品成本 ${Number(order.marginTotals?.itemCost || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} + 講師與服務費 ${Number(order.marginTotals?.serviceCost || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}（{order.marginTotals?.serviceFeeCount || 0} 筆）
+                      成本 = 商品成本 ${Number(order.marginTotals?.itemCost || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} + 講師與服務費 ${Number(order.marginTotals?.serviceCost || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}（{order.marginTotals?.serviceFeeCount || 0} 筆） + 付款單 ${Number(order.marginTotals?.paymentCost || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}（{order.marginTotals?.costVouchers?.length || 0} 張）
                       <a className="ml-3 text-primary underline" href={`/hr/service-fees?salesOrderId=${order.id}${order.projectId ? `&projectId=${order.projectId}` : ""}`}>登錄服務費</a>
+                      <a className="ml-3 text-primary underline" href={`/accounting/payments?costOrderId=${order.id}`} data-testid="link-cost-payment">新增付款單（付給其他公司）</a>
+                      {(order.marginTotals?.costVouchers?.length || 0) > 0 && (
+                        <span className="ml-3">已綁的付款單：{order.marginTotals.costVouchers.map((v: any, i: number) => (
+                          <a key={v.id} className="mr-2 text-primary underline" href={`/accounting/payments?search=${encodeURIComponent(v.voucherNumber)}`}>{i > 0 ? " " : ""}{v.voucherNumber}（${Number(v.amount).toLocaleString()}）</a>
+                        ))}</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 )}
