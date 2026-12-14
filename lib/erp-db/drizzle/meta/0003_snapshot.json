@@ -1,5 +1,5 @@
 {
-  "id": "34c1bc69-4c59-42ee-bea1-8abd19235f4c",
+  "id": "f38b3e58-c1da-4ac8-97e3-0d0dce95a3ba",
   "prevId": "2502335d-a58d-4882-8566-395e97b4de37",
   "version": "7",
   "dialect": "postgresql",
@@ -679,30 +679,6 @@
           "notNull": true,
           "default": 0
         },
-        "labor_insured_salary": {
-          "name": "labor_insured_salary",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "health_insured_salary": {
-          "name": "health_insured_salary",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pension_insured_salary": {
-          "name": "pension_insured_salary",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "income_tax_withholding": {
-          "name": "income_tax_withholding",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "shift_type_id": {
           "name": "shift_type_id",
           "type": "integer",
@@ -742,30 +718,6 @@
         },
         "emergency_phone": {
           "name": "emergency_phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_name": {
-          "name": "bank_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_code": {
-          "name": "bank_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_account_number": {
-          "name": "bank_account_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_account_name": {
-          "name": "bank_account_name",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -924,13 +876,6 @@
           "notNull": true,
           "default": "'0'"
         },
-        "overtime_choice": {
-          "name": "overtime_choice",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pay'"
-        },
         "shift_type_id": {
           "name": "shift_type_id",
           "type": "integer",
@@ -957,18 +902,6 @@
         },
         "check_out_location_name": {
           "name": "check_out_location_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "check_in_method": {
-          "name": "check_in_method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "check_out_method": {
-          "name": "check_out_method",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1037,183 +970,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.punch_requests": {
-      "name": "punch_requests",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "(current_setting('app.tenant_id'::text))::integer"
-        },
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "employee_id": {
-          "name": "employee_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "check_in": {
-          "name": "check_in",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "check_out": {
-          "name": "check_out",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'Pending'"
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_by": {
-          "name": "reviewed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "review_note": {
-          "name": "review_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attendance_id": {
-          "name": "attendance_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "punch_requests_employee_id_employees_id_fk": {
-          "name": "punch_requests_employee_id_employees_id_fk",
-          "tableFrom": "punch_requests",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "employee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.bank_payer_accounts": {
-      "name": "bank_payer_accounts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "(current_setting('app.tenant_id'::text))::integer"
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bank_code": {
-          "name": "bank_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_number": {
-          "name": "account_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_id": {
-          "name": "tax_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_name": {
-          "name": "account_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.clock_in_locations": {
       "name": "clock_in_locations",
       "schema": "",
@@ -1262,12 +1018,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "nfc_token": {
-          "name": "nfc_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -1328,27 +1078,9 @@
         },
         "total_days": {
           "name": "total_days",
-          "type": "numeric(7, 3)",
+          "type": "numeric(5, 1)",
           "primaryKey": false,
           "notNull": true
-        },
-        "total_hours": {
-          "name": "total_hours",
-          "type": "numeric(6, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "relation": {
-          "name": "relation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "override_reason": {
-          "name": "override_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "reason": {
           "name": "reason",
@@ -1507,30 +1239,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "bank_name": {
-          "name": "bank_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_branch": {
-          "name": "bank_branch",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_account_name": {
-          "name": "bank_account_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_account_number": {
-          "name": "bank_account_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "is_active": {
           "name": "is_active",
           "type": "boolean",
@@ -1656,24 +1364,6 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'一般供應商'"
-        },
-        "bank_name": {
-          "name": "bank_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_code": {
-          "name": "bank_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bank_account_number": {
-          "name": "bank_account_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "is_active": {
           "name": "is_active",
@@ -1902,12 +1592,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'Active'"
-        },
-        "icta_rental": {
-          "name": "icta_rental",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -2462,13 +2146,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "tax_included": {
-          "name": "tax_included",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "date_details": {
           "name": "date_details",
@@ -3515,12 +3192,6 @@
         "transfer_to_department_id": {
           "name": "transfer_to_department_id",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -4718,6 +4389,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "shop_member_id": {
+          "name": "shop_member_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "home_shortcuts": {
           "name": "home_shortcuts",
           "type": "jsonb",
@@ -4793,7 +4470,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "admin_users_shop_member_id_unique": {
+          "name": "admin_users_shop_member_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "shop_member_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -5038,27 +4723,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "bonus": {
-          "name": "bonus",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "annual_leave_payout": {
-          "name": "annual_leave_payout",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "comp_time_payout": {
-          "name": "comp_time_payout",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "other_deductions": {
           "name": "other_deductions",
           "type": "integer",
@@ -5153,47 +4817,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "supplementary_premium_employee": {
-          "name": "supplementary_premium_employee",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "income_tax_withheld": {
-          "name": "income_tax_withheld",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "occupational_insurance_employer": {
-          "name": "occupational_insurance_employer",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "wage_arrears_fund_employer": {
-          "name": "wage_arrears_fund_employer",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "supplementary_premium_employer": {
-          "name": "supplementary_premium_employer",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "calc_details": {
-          "name": "calc_details",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "total_deductions": {
           "name": "total_deductions",
@@ -5350,18 +4973,6 @@
           "notNull": true,
           "default": false
         },
-        "occupational_accident_rate": {
-          "name": "occupational_accident_rate",
-          "type": "numeric(6, 4)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "comp_time_expiry_months": {
-          "name": "comp_time_expiry_months",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -5463,12 +5074,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "teacher_id": {
-          "name": "teacher_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "journal_entry_id": {
           "name": "journal_entry_id",
           "type": "integer",
@@ -5491,12 +5096,6 @@
         "extra_fields": {
           "name": "extra_fields",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -7849,12 +7448,6 @@
         "remarks": {
           "name": "remarks",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icta_rental": {
-          "name": "icta_rental",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -10412,18 +10005,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "matched_journal_entry_id": {
-          "name": "matched_journal_entry_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "counterparty": {
-          "name": "counterparty",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "match_status": {
           "name": "match_status",
           "type": "text",
@@ -10495,24 +10076,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'0'"
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "period_start": {
-          "name": "period_start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "period_end": {
-          "name": "period_end",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
         },
         "status": {
           "name": "status",
@@ -11522,12 +11085,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "bank_code": {
-          "name": "bank_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "other_positions": {
           "name": "other_positions",
           "type": "text",
@@ -11598,170 +11155,6 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.substitute_records": {
-      "name": "substitute_records",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "(current_setting('app.tenant_id'::text))::integer"
-        },
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "sales_order_id": {
-          "name": "sales_order_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "original_teacher_id": {
-          "name": "original_teacher_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "substitute_teacher_id": {
-          "name": "substitute_teacher_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "class_date": {
-          "name": "class_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(12, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "company_fee": {
-          "name": "company_fee",
-          "type": "numeric(12, 2)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "receipt_voucher_id": {
-          "name": "receipt_voucher_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_voucher_id": {
-          "name": "payment_voucher_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icta_sync": {
-          "name": "icta_sync",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "substitute_records_order_idx": {
-          "name": "substitute_records_order_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sales_order_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "substitute_records_original_idx": {
-          "name": "substitute_records_original_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "original_teacher_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "substitute_records_substitute_idx": {
-          "name": "substitute_records_substitute_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "substitute_teacher_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -12233,103 +11626,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.billing_orders": {
-      "name": "billing_orders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trade_no": {
-          "name": "trade_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "plan": {
-          "name": "plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "packs": {
-          "name": "packs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "amount": {
-          "name": "amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "provider_trade_no": {
-          "name": "provider_trade_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_at": {
-          "name": "paid_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "billing_orders_trade_no_unique": {
-          "name": "billing_orders_trade_no_unique",
-          "columns": [
-            {
-              "expression": "trade_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.credit_transactions": {
       "name": "credit_transactions",
       "schema": "",
@@ -12441,12 +11737,6 @@
         },
         "trial_ends_at": {
           "name": "trial_ends_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_until": {
-          "name": "paid_until",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -12606,12 +11896,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "settled_slip_id": {
-          "name": "settled_slip_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -12670,310 +11954,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.comp_time_entries": {
-      "name": "comp_time_entries",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "(current_setting('app.tenant_id'::text))::integer"
-        },
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "employee_id": {
-          "name": "employee_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attendance_id": {
-          "name": "attendance_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "work_date": {
-          "name": "work_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day_type": {
-          "name": "day_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "minutes": {
-          "name": "minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hourly_wage": {
-          "name": "hourly_wage",
-          "type": "numeric(12, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rate1": {
-          "name": "rate1",
-          "type": "numeric(6, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rate2": {
-          "name": "rate2",
-          "type": "numeric(6, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_on": {
-          "name": "expires_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "settled_at": {
-          "name": "settled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "settled_minutes": {
-          "name": "settled_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "settled_amount": {
-          "name": "settled_amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "settled_slip_id": {
-          "name": "settled_slip_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "comp_time_entries_attendance_uniq": {
-          "name": "comp_time_entries_attendance_uniq",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "attendance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "comp_time_entries_employee_idx": {
-          "name": "comp_time_entries_employee_idx",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "employee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "work_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "comp_time_entries_employee_id_employees_id_fk": {
-          "name": "comp_time_entries_employee_id_employees_id_fk",
-          "tableFrom": "comp_time_entries",
-          "tableTo": "employees",
-          "columnsFrom": [
-            "employee_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.service_fee_payments": {
-      "name": "service_fee_payments",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "(current_setting('app.tenant_id'::text))::integer"
-        },
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "service_fee_id": {
-          "name": "service_fee_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "due_date": {
-          "name": "due_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(12, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "withholding_tax": {
-          "name": "withholding_tax",
-          "type": "numeric(12, 2)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "nhi_supplement": {
-          "name": "nhi_supplement",
-          "type": "numeric(12, 2)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'Planned'"
-        },
-        "paid_date": {
-          "name": "paid_date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "journal_entry_id": {
-          "name": "journal_entry_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paid_by": {
-          "name": "paid_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "service_fee_payments_seq_unique": {
-          "name": "service_fee_payments_seq_unique",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "service_fee_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.service_fees": {
       "name": "service_fees",
       "schema": "",
@@ -13005,12 +11985,6 @@
         },
         "teacher_id": {
           "name": "teacher_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "supplier_id": {
-          "name": "supplier_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -13353,13 +12327,6 @@
         },
         "insurable": {
           "name": "insurable",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "is_regular": {
-          "name": "is_regular",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -13842,18 +12809,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "department_id": {
-          "name": "department_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "month": {
           "name": "month",
           "type": "integer",
@@ -13882,8 +12837,8 @@
         }
       },
       "indexes": {
-        "budgets_scope_unique": {
-          "name": "budgets_scope_unique",
+        "budgets_year_account_month_unique": {
+          "name": "budgets_year_account_month_unique",
           "columns": [
             {
               "expression": "tenant_id",
@@ -13907,18 +12862,6 @@
               "expression": "month",
               "isExpression": false,
               "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "COALESCE(\"department_id\", 0)",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "COALESCE(\"project_id\", 0)",
-              "asc": true,
-              "isExpression": true,
               "nulls": "last"
             }
           ],

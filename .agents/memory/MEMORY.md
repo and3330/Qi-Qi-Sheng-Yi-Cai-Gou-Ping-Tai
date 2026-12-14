@@ -5,7 +5,7 @@
 - [Product variants invariants](product-variants.md) — products with active variants must reject variant-less cart/order/stock-adjust; ERP 單據路徑亦同（PO/SO/調整都檢查）。
 - [ERP 進銷存單據規則](erp-inventory-docs.md) — warehouse_stock 才是唯一真實庫存，products.stock 只是唯讀鏡像；連動商城銷貨單不自行動庫存；openapi body 必用 $ref。
 - [分級/點數/報價單規則](grades-points-quotations.md) — 所有下單路徑都須套 gradeAllowed 分級檢查；點數/佣金以折抵後淨額計；報價單僅 accepted+未過期可轉單，狀態變更用條件式 UPDATE。
-- [ERP access model](erp-access-model.md) — /erp shares shop session; erp_role null + platform admin ⇒ super_admin; requireErp middleware + erp_menu_permissions overrides; audit via erp_audit_logs.
+- [ERP access model](erp-access-model.md) — 商城管理者沿用登入進新版 ERP，使用者選擇公司 owner 而非平台 super_admin；首次設定不可代填虛構公司。
 - [使用者提供之 URL 規則](user-supplied-urls.md) — 任何會員可存的外連 URL 必須後端 allowlist 協定（http/https/mailto/tel），防 javascript:/data: 儲存型 XSS；PUT 設定端點只寫入請求提供的欄位。
 - [ERP 會計模組不變式](erp-accounting.md) — 發票金額只由核銷 recompute；自動立帳走名稱解析+來源冪等、fire-and-forget；關帳日只擋人工寫入；合約用 settlements/partyId。
 - [ERP HR/CRM 等新模組規則](erp-hr-crm-modules.md) — 薪資遮罩必在後端；折舊立帳 (assetId,period)+source 冪等；製令不動庫存；CRM 工單與商城客服對話分離。

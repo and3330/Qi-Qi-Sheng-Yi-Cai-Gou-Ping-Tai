@@ -3,6 +3,8 @@ import { provisionTenant } from "../lib/tenant-provision";
 import { loginRateLimit } from "../middleware/rate-limit";
 import { companyCode } from "../lib/company-identity";
 import { pool } from "@workspace/erp-db";
+import crypto from "node:crypto";
+import { shopIdentity } from "../lib/shop-identity";
 
 const router: IRouter = Router();
 
@@ -21,8 +23,12 @@ router.get("/public/setup-state", async (_req, res): Promise<void> => {
 
 /** 首次設定：建立公司 + 老闆帳號（只能做一次） */
 router.post("/public/signup", loginRateLimit, async (req, res): Promise<void> => {
+  const member = await shopIdentity(req);
+  if (!member) { res.status(403).json({ error: "首次設定僅限已登入的商城管理者" }); return; }
   if (await companyExists()) { res.status(403).json({ error: "公司已經建立，請直接登入；要新增帳號請由管理員在「使用者管理」新增" }); return; }
-  const { companyName, contactEmail, username, password, displayName } = req.body ?? {};
+  const { companyName, contactEmail, displayName } = req.body ?? {};
+  const username = `shop_${member.id}_${crypto.randomBytes(8).toString("hex")}`;
+  const password = crypto.randomBytes(48).toString("base64url");
   const code = companyCode(req.body?.companyCode);
   if (!code) { res.status(400).json({ error: "公司編碼需為 8 位數字統編" }); return; }
   if (!companyName || !String(companyName).trim()) { res.status(400).json({ error: "公司名稱為必填" }); return; }
@@ -42,6 +48,8 @@ router.post("/public/signup", loginRateLimit, async (req, res): Promise<void> =>
       username: String(username).trim(),
       password: String(password),
       displayName: String(displayName || companyName).trim(),
+      shopMemberId: member.id,
+      singleCompany: true,
     });
 
     // 直接登入（與 /admin/login 相同的 session 重生流程）
@@ -56,6 +64,7 @@ router.post("/public/signup", loginRateLimit, async (req, res): Promise<void> =>
         tenantId: tenant.id,
         companyCode: tenant.companyCode,
       };
+      req.session.shopMemberId = member.id;
       req.session.save((err2) => {
         if (err2) { res.status(500).json({ error: "註冊成功，請前往登入頁登入" }); return; }
         res.status(201).json({

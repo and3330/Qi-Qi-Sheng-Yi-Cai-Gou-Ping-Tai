@@ -9,6 +9,7 @@ import { optionalApiKeyAuth } from "./middleware/optional-api-key-auth";
 import { employeeAccessGuard } from "./middleware/employee-access-guard";
 import { auditLogger } from "./middleware/audit-logger";
 import { createSessionMiddleware } from "./lib/auth";
+import { validateShopSession } from "./middleware/shop-session";
 import { multerErrorHandler } from "./middleware/multer-error";
 import { tenantContext } from "./middleware/tenant-context";
 import { databaseTimings } from "./middleware/database-timings";
@@ -146,7 +147,7 @@ app.use("/api", (req, res, next) => {
 });
 
 // postedChangeGuard：已入帳單據的修改、作廢先送審（要在 auditLogger 前面，送審不算真的改了）
-app.use("/api", optionalApiKeyAuth, tenantContext, subscriptionGate, sharedDemoGuard, moduleGuard, employeeAccessGuard, permissionGuard, postedChangeGuard, auditLogger, router);
+app.use("/api", validateShopSession, optionalApiKeyAuth, tenantContext, subscriptionGate, sharedDemoGuard, moduleGuard, employeeAccessGuard, permissionGuard, postedChangeGuard, auditLogger, router);
 app.use("/api", multerErrorHandler);
 
 export default app;

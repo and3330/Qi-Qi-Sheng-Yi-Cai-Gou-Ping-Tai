@@ -12,6 +12,7 @@ export const adminUsersTable = pgTable("admin_users", {
   role: text("role").notNull().default("admin"),
   isActive: boolean("is_active").notNull().default(true),
   employeeId: integer("employee_id").references(() => employeesTable.id, { onDelete: "set null" }),
+  shopMemberId: integer("shop_member_id").unique(),
   // 「我的頁面」自己挑的常用功能（選單路徑），存在帳號上，換電腦也一樣
   homeShortcuts: jsonb("home_shortcuts").$type<string[]>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

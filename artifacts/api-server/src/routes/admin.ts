@@ -164,16 +164,32 @@ router.patch("/admin/members/:id", requireAdmin, async (req, res) => {
   }
   const parsed = UpdateAdminMemberBody.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: "資料格式不正確" });
+    const field = String(parsed.error.issues[0]?.path[0] ?? "");
+    const messages: Record<string, string> = {
+      username: "登入帳號需為 3–30 碼英數字，可使用底線、句點及連字號",
+      password: "新密碼需為 8–128 碼；不修改密碼請省略此欄位",
+      name: "請填寫姓名",
+      tier: "請選擇有效的會員等級",
+      role: "請選擇有效的後台角色",
+    };
+    res.status(400).json({ error: messages[field] ?? "資料格式不正確，請確認各欄位後重試" });
     return;
   }
   const data = parsed.data;
+  if (!Object.keys(data).length) {
+    res.status(400).json({ error: "尚未提供要修改的會員資料" });
+    return;
+  }
+  if (data.name !== undefined && !data.name.trim()) {
+    res.status(400).json({ error: "請填寫姓名，不能只輸入空白" });
+    return;
+  }
   const { password, username: requestedUsername, ...memberChanges } = data;
   const username = requestedUsername?.toLowerCase();
 
   // Guard: an admin cannot demote or deactivate their own account
   if (id === req.member!.id) {
-    if (memberChanges.role === "member" || memberChanges.isActive === false) {
+    if ((memberChanges.role !== undefined && memberChanges.role !== "admin") || memberChanges.isActive === false) {
       res.status(400).json({ error: "無法停用或移除自己的管理員權限" });
       return;
     }

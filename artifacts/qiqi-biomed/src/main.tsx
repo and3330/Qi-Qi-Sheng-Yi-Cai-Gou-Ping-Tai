@@ -1,3 +1,6 @@
+// Initialize Fast Refresh before component imports, even when preview HTML skips the inline preamble.
+import '@vitejs/plugin-react/preamble';
+
 import { createRoot } from 'react-dom/client';
 
 import App from './App';
