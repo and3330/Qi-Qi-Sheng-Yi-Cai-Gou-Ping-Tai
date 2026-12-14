@@ -160,6 +160,10 @@ Tiers:
   posts nothing and moves no stock until a human confirms it; user-bound keys get it whenever the
   user's role may create sales orders), `match_bank_entry` (entry must be
   Unmatched, amounts equal, voucher not matched elsewhere; a human can unmatch).
+  七期網站: `ship_sales_order` is two-step like `send_quotation_pdf`: the first call returns a preview
+  and a `confirm_code` (HMAC over tenant, order, warehouse, date and the remaining lines, 30 minutes)
+  and ships nothing; only a second call with the same arguments plus the code creates and submits
+  the delivery note.
 - **Draft, human confirms in the ERP**: invoices (`create_document_draft` / `sales_invoice`),
   receipts (`create_receipt_draft`), payments and payment requests. Unchanged approval contract.
 - **Human only**: issuing e-invoices and actually sending email to a customer. `preview_invoice_email`
