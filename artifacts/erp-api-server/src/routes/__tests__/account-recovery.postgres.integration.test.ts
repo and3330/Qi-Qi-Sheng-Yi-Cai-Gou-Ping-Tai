@@ -408,17 +408,20 @@ describe("recovery password policy", () => {
     const fetchMock = vi.fn(async () => ({ ok: true }));
     vi.stubGlobal("fetch", fetchMock);
     vi.stubEnv("RESEND_API_KEY", "test-only-not-a-real-key");
+    // 七期網站：寄件人與網址由環境變數決定，ERP 掛在 /erp/ 底下
+    vi.stubEnv("MAIL_FROM", "七期生醫 ERP <no-reply@mail.example.test>");
+    vi.stubEnv("PUBLIC_BASE_URL", "https://shop.example.test/");
     try {
       await sendRecoveryEmail("alice@example.test", "testToken", "reset");
       const [endpoint, options] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
       const body = JSON.parse(options.body as string);
       expect(endpoint).toBe("https://api.resend.com/emails");
-      expect(body.from).toBe("Yubon ERP <no-reply@yubonerp.com>");
+      expect(body.from).toBe("七期生醫 ERP <no-reply@mail.example.test>");
       expect(body.to).toEqual(["alice@example.test"]);
-      expect(body.html).toContain('https://yubonerp.com/app/reset-password#token=testToken');
+      expect(body.html).toContain('https://shop.example.test/erp/reset-password#token=testToken');
       await sendRecoveryEmail("alice@example.test", "testToken", "verify");
       const verifyBody = JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string);
-      expect(verifyBody.html).toContain('https://yubonerp.com/app/verify-recovery-email#token=testToken');
+      expect(verifyBody.html).toContain('https://shop.example.test/erp/verify-recovery-email#token=testToken');
     } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs(); }
   });
 });

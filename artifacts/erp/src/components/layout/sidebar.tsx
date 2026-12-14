@@ -136,7 +136,7 @@ export const navGroups: NavGroup[] = [
           { label: "快速錄單", path: "/sales/quick-entry", icon: <FileSpreadsheet size={16} /> },
           { label: "出貨單", path: "/sales/delivery-notes", icon: <PackageCheck size={16} /> },
           { label: "銷貨退回", path: "/sales/returns", icon: <RotateCcw size={16} /> },
-          { label: "代課代收代付", path: "/sales/substitutes", icon: <GraduationCap size={16} /> },
+          // 七期網站：不放「代課代收代付」（補教業用的功能）；頁面與路由保留
           { label: "銷售發票", path: "/sales/invoices", icon: <Receipt size={16} /> },
         ]
       },
