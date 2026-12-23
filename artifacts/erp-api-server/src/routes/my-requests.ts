@@ -14,6 +14,7 @@ import { documentAttachments, receiptUpload, saveDocumentAttachment, sendAttachm
  * 老闆 2026-11-15：員工送出收款、付款或相關申請，就出現在財務與管理員的審批裡，這張單是未批准的狀態。
  * 送出的是一般的「付款申請」（狀態：待審核），之後照審批流程走；核准、付款才會入帳。
  * 這裡只能看、撤回自己送的；金額與對象送出後不能自己改（要改就撤回重送），核准與付款是主管和財務的事。
+ * 老闆 2026-12-17：送出前可以先存草稿（只有本人看得到），反覆修改，確定後再送出審批。
  */
 const router: IRouter = Router();
 router.use("/my-requests", requireAuth);
@@ -79,6 +80,7 @@ router.get("/my-requests", async (req, res): Promise<void> => {
   const rows = await db.select({
     id: paymentRequestsTable.id, requestNumber: paymentRequestsTable.requestNumber, requestDate: paymentRequestsTable.requestDate,
     amount: paymentRequestsTable.amount, status: paymentRequestsTable.status, remarks: paymentRequestsTable.remarks, createdAt: paymentRequestsTable.createdAt, metadata: paymentRequestsTable.metadata,
+    projectId: paymentRequestsTable.projectId, departmentId: paymentRequestsTable.departmentId, dueDate: paymentRequestsTable.dueDate, paymentMethod: paymentRequestsTable.paymentMethod, bankAccount: paymentRequestsTable.bankAccount,
     payeeName: suppliersTable.name, projectName: projectsTable.name, departmentName: departmentsTable.name,
   }).from(paymentRequestsTable)
     .leftJoin(suppliersTable, eq(paymentRequestsTable.supplierId, suppliersTable.id))
@@ -89,17 +91,26 @@ router.get("/my-requests", async (req, res): Promise<void> => {
   const progress = await approvalProgress(rows.map(r => r.id));
   res.json(rows.map(row => {
     const { metadata, ...rest } = row;
-    return { ...rest, amount: Number(row.amount), ...requestContent(metadata), approval: progress.get(row.id) ?? null };
+    const selfDraft = isSelfDraft(row);
+    return { ...rest, amount: Number(row.amount), ...requestContent(metadata), selfDraft, payTarget: selfDraft ? ((metadata as any)?.payTarget ?? null) : null, approval: progress.get(row.id) ?? null };
   }));
 });
 
-/** 送出一張申請（直接進入待審核） */
-router.post("/my-requests", async (req, res): Promise<void> => {
+/** 這張是不是申請人自己還在改的草稿（只有本人看得到，還沒進審批） */
+export const isSelfDraft = (row: { status: string; metadata: unknown }): boolean => row.status === "Draft" && (row.metadata as any)?.selfDraft === true;
+
+/**
+ * 存一張申請。老闆 2026-12-17：送出前可以先存草稿、反覆修改，確定後再送出。
+ * draft＝true：存成草稿（只有本人看得到，不進審批；欄位可以還沒填完）。
+ * draft＝false：送出審批（欄位要填完整）。existingId 有值＝改自己的草稿。
+ */
+async function saveMyRequest(req: any, res: any, existingId: number | null): Promise<void> {
   const { username, displayName } = me(req);
   if (!username) { res.status(401).json({ error: "請重新登入" }); return; }
   const body = req.body ?? {};
-  const projectId = Number(body.projectId);
-  if (!Number.isInteger(projectId) || projectId <= 0) { res.status(400).json({ error: "請選擇專案：每一筆收入與支出都必須歸屬到專案" }); return; }
+  const draft = body.draft === true;
+  const projectId = Number(body.projectId) || 0;
+  if (!draft && (!Number.isInteger(projectId) || projectId <= 0)) { res.status(400).json({ error: "請選擇專案：每一筆收入與支出都必須歸屬到專案" }); return; }
   // 每一行：付給誰、摘要、金額（跟 Ecount 付款單一樣，一張單可以付給好幾個人，例如暑期講師費）。
   // 舊版畫面整張單只有一個付款對象，沒帶每行對象時沿用整張單的設定
   const lines: RequestLine[] = (Array.isArray(body.lines) ? body.lines : []).slice(0, 30)
@@ -111,11 +122,18 @@ router.post("/my-requests", async (req, res): Promise<void> => {
       payeeName: String(line?.payeeName ?? body.payeeName ?? "").trim().slice(0, 100),
     }))
     .filter((line: RequestLine) => line.summary || line.amount);
-  if (lines.length === 0) { res.status(400).json({ error: "請至少填一行：付給誰、摘要、多少錢" }); return; }
-  const bad = lines.findIndex(line => !line.summary || !Number.isFinite(line.amount) || line.amount <= 0);
-  if (bad >= 0) { res.status(400).json({ error: `第 ${bad + 1} 行要填摘要，金額要大於 0` }); return; }
-  const noPayee = lines.findIndex(line => line.payTo === "other" && !line.payeeId && !line.payeeName);
-  if (noPayee >= 0) { res.status(400).json({ error: `第 ${noPayee + 1} 行請選擇或填寫要付給誰` }); return; }
+  if (draft) {
+    // 草稿：金額還沒填的先當 0，但不能是負數
+    for (const line of lines) if (!Number.isFinite(line.amount)) line.amount = 0;
+    const negative = lines.findIndex(line => line.amount < 0);
+    if (negative >= 0) { res.status(400).json({ error: `第 ${negative + 1} 行的金額不能是負數` }); return; }
+  } else {
+    if (lines.length === 0) { res.status(400).json({ error: "請至少填一行：付給誰、摘要、多少錢" }); return; }
+    const bad = lines.findIndex(line => !line.summary || !Number.isFinite(line.amount) || line.amount <= 0);
+    if (bad >= 0) { res.status(400).json({ error: `第 ${bad + 1} 行要填摘要，金額要大於 0` }); return; }
+    const noPayee = lines.findIndex(line => line.payTo === "other" && !line.payeeId && !line.payeeName);
+    if (noPayee >= 0) { res.status(400).json({ error: `第 ${noPayee + 1} 行請選擇或填寫要付給誰` }); return; }
+  }
   // 老闆 2026-11-17：一張付款申請只能付給一個對象（供應商、客戶或人員），不同對象要分開送
   const payeeKey = (line: RequestLine) => (line.payTo === "self" ? "self" : line.payeeId ? `id:${line.payeeId}` : `name:${line.payeeName}`);
   if (new Set(lines.map(payeeKey)).size > 1) { res.status(400).json({ error: "一張付款申請只能付給一個對象；要付給不同的人，請一人送一張" }); return; }
@@ -130,14 +148,31 @@ router.post("/my-requests", async (req, res): Promise<void> => {
   if (dueDate && !isRealDate(dueDate)) { res.status(400).json({ error: "到期日格式不正確" }); return; }
   const paymentMethod = finance && typeof body.paymentMethod === "string" && body.paymentMethod.trim() ? body.paymentMethod.trim().slice(0, 30) : null;
   const bankAccount = finance && typeof body.bankAccount === "string" && body.bankAccount.trim() ? body.bankAccount.trim().slice(0, 60) : null;
+  // 草稿要記住表頭選的對象（還沒填任何一行時也要留著，下次打開才帶得回來）
+  const headPayTo = body.payTo === "other" ? "other" : body.payTo === "self" ? "self" : "none";
+  // 草稿可以還沒選對象（畫面送 payTo＝none）
+  const noTarget = draft && body.payTo === "none";
+  const target = noTarget ? { payTo: "none", payeeId: 0, payeeName: "" } : lines[0]
+    ? { payTo: lines[0].payTo as string, payeeId: lines[0].payeeId, payeeName: lines[0].payeeName }
+    : { payTo: headPayTo, payeeId: Number(body.payeeId) || 0, payeeName: String(body.payeeName ?? "").trim().slice(0, 100) };
 
   try {
     const result = await db.transaction(async (tx) => {
-      const [project] = await tx.select({ id: projectsTable.id }).from(projectsTable).where(eq(projectsTable.id, projectId));
-      if (!project) throw new Error("找不到這個專案");
-      // 付款對象：付給自己（先墊的錢）用自己的名字；付給別人可以選現有的，或直接填名字（主檔沒有就補建，財務審的時候會看到）
+      let existing: typeof paymentRequestsTable.$inferSelect | null = null;
+      if (existingId !== null) {
+        const [locked] = await tx.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, existingId)).for("update");
+        if (!locked || locked.requestedBy !== username) throw Object.assign(new Error("找不到這張申請，或這不是你送出的"), { status: 404 });
+        if (!isSelfDraft(locked)) throw new Error("只有還沒送出的草稿可以修改；已經送出的請撤回後重送");
+        existing = locked;
+      }
+      if (projectId > 0) {
+        const [project] = await tx.select({ id: projectsTable.id }).from(projectsTable).where(eq(projectsTable.id, projectId));
+        if (!project) throw new Error("找不到這個專案");
+      }
+      // 付款對象：付給自己（先墊的錢）用自己的名字；付給別人可以選現有的，或直接填名字（主檔沒有就補建，財務審的時候會看到）。
+      // 草稿還沒送出，不補建、不動主檔；等真正送出時才處理
       const resolved = new Map<string, { supplierId: number; payee: string }>();
-      const resolvePayee = async (line: RequestLine) => {
+      const resolvePayee = async (line: { payTo: string; payeeId: number; payeeName: string }) => {
         const key = line.payTo === "self" ? "self" : line.payeeId ? `id:${line.payeeId}` : `name:${line.payeeName}`;
         const hit = resolved.get(key);
         if (hit) return hit;
@@ -148,10 +183,12 @@ router.post("/my-requests", async (req, res): Promise<void> => {
           out = { supplierId: found.id, payee: found.name };
         } else {
           const payee = line.payTo === "self" ? displayName : line.payeeName;
-          const [found] = await tx.select({ id: suppliersTable.id, isActive: suppliersTable.isActive }).from(suppliersTable).where(eq(suppliersTable.name, payee));
+          const [found] = payee ? await tx.select({ id: suppliersTable.id, isActive: suppliersTable.isActive }).from(suppliersTable).where(eq(suppliersTable.name, payee)) : [];
           if (found) {
-            if (!found.isActive) await tx.update(suppliersTable).set({ isActive: true }).where(eq(suppliersTable.id, found.id));
+            if (!found.isActive && !draft) await tx.update(suppliersTable).set({ isActive: true }).where(eq(suppliersTable.id, found.id));
             out = { supplierId: found.id, payee };
+          } else if (draft) {
+            out = { supplierId: 0, payee };
           } else {
             const [made] = await tx.insert(suppliersTable).values({ name: payee, supplierCode: `REQ-${Date.now().toString(36).toUpperCase()}-${resolved.size}`, isActive: true } as any).returning({ id: suppliersTable.id });
             out = { supplierId: made.id, payee };
@@ -162,32 +199,63 @@ router.post("/my-requests", async (req, res): Promise<void> => {
       };
       const stored: StoredRequestLine[] = [];
       for (const line of lines) {
-        const who = await resolvePayee(line);
-        stored.push({ payee: who.payee, supplierId: who.supplierId, summary: line.summary, amount: line.amount, self: line.payTo === "self" });
+        const who = noTarget ? { supplierId: 0, payee: "" } : await resolvePayee(line);
+        stored.push({ payee: who.payee, supplierId: who.supplierId, summary: line.summary, amount: line.amount, self: !noTarget && line.payTo === "self" });
       }
+      const head = target.payTo === "none" ? null : await resolvePayee(target);
       const departmentId = Number.isInteger(Number(body.departmentId)) && Number(body.departmentId) > 0 ? Number(body.departmentId) : null;
       const remarks = [
         `${category}｜申請人 ${displayName}`,
         ...stored.map(line => `・${line.payee}${line.self ? "（自己先墊）" : ""}｜${line.summary}　${line.amount.toLocaleString()}`),
         memo,
       ].filter(Boolean).join("\n");
-      const [request] = await tx.insert(paymentRequestsTable).values({
-        requestNumber: await nextDocNumber(tx, "payment_requests", "request_number", "PRQ", fallbackNumber),
+      const values = {
         // 整張單的付款對象放第一行的人（清單、付款畫面顯示用）；每一行各自的對象存在 metadata.lines
-        partyType: "Supplier", supplierId: stored[0].supplierId, requestDate, amount: String(total), status: "Pending",
-        projectId, departmentId, remarks, requestedBy: username, dueDate, paymentMethod, bankAccount,
-        metadata: { lines: stored, category, memo },
-      }).returning();
-      await createApprovalRequest({ module: "Accounting", documentType: "PaymentRequest", documentId: request.id, documentNumber: request.requestNumber, requestedBy: username }, tx);
+        partyType: "Supplier", supplierId: (stored[0]?.supplierId || head?.supplierId) || null, requestDate, amount: String(total), status: draft ? "Draft" : "Pending",
+        projectId: projectId > 0 ? projectId : null, departmentId, remarks, requestedBy: username, dueDate, paymentMethod, bankAccount,
+        metadata: draft
+          ? { lines: stored, category, memo, selfDraft: true, payTarget: { payTo: target.payTo, payeeId: head?.supplierId || 0, payeeName: head?.payee || "" } }
+          : { lines: stored, category, memo },
+      };
+      const [request] = existing
+        ? await tx.update(paymentRequestsTable).set(values).where(eq(paymentRequestsTable.id, existing.id)).returning()
+        : await tx.insert(paymentRequestsTable).values({ ...values, requestNumber: await nextDocNumber(tx, "payment_requests", "request_number", "PRQ", fallbackNumber) }).returning();
       const payees = [...new Set(stored.map(line => line.payee))];
-      const payee = payees.length > 1 ? `${payees[0]} 等 ${payees.length} 人` : payees[0];
-      await tx.insert(activitiesTable).values({ type: "create", title: "員工送出付款申請", description: `${request.requestNumber} - ${displayName} → ${payee} - $${total.toFixed(2)}`, module: "Accounting" });
+      const payee = payees.length > 1 ? `${payees[0]} 等 ${payees.length} 人` : (payees[0] ?? head?.payee ?? "");
+      if (!draft) {
+        await createApprovalRequest({ module: "Accounting", documentType: "PaymentRequest", documentId: request.id, documentNumber: request.requestNumber, requestedBy: username }, tx);
+        await tx.insert(activitiesTable).values({ type: "create", title: "員工送出付款申請", description: `${request.requestNumber} - ${displayName} → ${payee} - $${total.toFixed(2)}`, module: "Accounting" });
+      }
       return { request, payee };
     });
-    res.status(201).json({ id: result.request.id, requestNumber: result.request.requestNumber, amount: total, payeeName: result.payee, status: "Pending" });
+    res.status(existingId === null ? 201 : 200).json({ id: result.request.id, requestNumber: result.request.requestNumber, amount: total, payeeName: result.payee, status: result.request.status });
   } catch (err: any) {
-    res.status(400).json({ error: /[㐀-鿿]/.test(err?.message || "") ? err.message : "送出失敗，請稍後再試" });
+    res.status(Number(err?.status) || 400).json({ error: /[㐀-鿿]/.test(err?.message || "") ? err.message : draft ? "草稿沒有存成功，請稍後再試" : "送出失敗，請稍後再試" });
   }
+}
+
+/** 新增一張申請：直接送出審批，或帶 draft＝true 先存草稿 */
+router.post("/my-requests", (req, res) => saveMyRequest(req, res, null));
+
+/** 改自己的草稿：繼續存草稿（draft＝true），或確定後送出審批 */
+router.put("/my-requests/:id", async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "申請編號格式不正確" }); return; }
+  await saveMyRequest(req, res, id);
+});
+
+/** 刪掉自己的草稿（還沒送出，沒有人看過），附件一起刪 */
+router.delete("/my-requests/:id", async (req, res): Promise<void> => {
+  const { username } = me(req);
+  const id = Number(req.params.id);
+  if (!username || !Number.isInteger(id) || id <= 0) { res.status(400).json({ error: "申請編號格式不正確" }); return; }
+  const [row] = await db.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, id));
+  if (!row || row.requestedBy !== username) { res.status(404).json({ error: "找不到這張申請，或這不是你送出的" }); return; }
+  if (!isSelfDraft(row)) { res.status(400).json({ error: "只有還沒送出的草稿可以刪除；已經送出的請用撤回" }); return; }
+  for (const attachment of await documentAttachments("PaymentRequest", id)) await removeAttachment(attachment.id);
+  const gone = await db.delete(paymentRequestsTable).where(and(eq(paymentRequestsTable.id, id), eq(paymentRequestsTable.status, "Draft"))).returning({ id: paymentRequestsTable.id });
+  if (gone.length === 0) { res.status(400).json({ error: "這張申請已經送出，不能刪除" }); return; }
+  res.sendStatus(204);
 });
 
 /** 撤回自己送的申請（還沒核准之前）。撤回後這張單作廢，要改內容請重新送一張 */
@@ -199,6 +267,7 @@ router.post("/my-requests/:id/cancel", async (req, res): Promise<void> => {
     const row = await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, id)).for("update");
       if (!locked || locked.requestedBy !== username) throw Object.assign(new Error("找不到這張申請，或這不是你送出的"), { status: 404 });
+      if (isSelfDraft(locked)) throw new Error("這張還是草稿，沒有送出過，直接刪除就可以");
       if (locked.status !== "Pending" && locked.status !== "Draft" && locked.status !== "Rejected") throw new Error("這張申請已經核准或付款，不能撤回；有問題請找財務");
       const [updated] = await tx.update(paymentRequestsTable).set({ status: "Cancelled" }).where(eq(paymentRequestsTable.id, id)).returning();
       // 還在等審批的那一筆一起結束，審批的人不用再處理

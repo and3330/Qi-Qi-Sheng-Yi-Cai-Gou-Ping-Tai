@@ -9,6 +9,7 @@ import { requireAuth } from "../middleware/require-auth";
 import { assertLinkedInspectionsAccepted } from "../lib/quality-gate";
 import { resolveJournalLinesStrict, assertPeriodOpen, syncSalesOrderJournalEntry } from "../lib/auto-journal";
 import { partyLineText, itemsSummary } from "../lib/voucher-entry-text";
+import { nextOrderStatus, stockShortages } from "../lib/delivery-rules";
 
 /** 出貨的銷貨成本摘要：「銷貨成本 第一個品名 等 N 項」 */
 const deliverySummary = (items: Array<{ itemName?: string }>) => `銷貨成本 ${itemsSummary(items.map(i => i.itemName))}`.trim();
@@ -99,6 +100,89 @@ async function computeCogsAmount(tx: any, items: DNItem[]): Promise<number> {
   return Math.round(total * 100) / 100;
 }
 
+async function loadStock(database: any, itemIds: number[]): Promise<Map<number, { stock: number; isVirtual: boolean }>> {
+  const ids = Array.from(new Set(itemIds.filter(id => Number.isInteger(id) && id > 0)));
+  if (ids.length === 0) return new Map();
+  const rows = await database.select({ id: itemsTable.id, currentStock: itemsTable.currentStock, isVirtual: itemsTable.isVirtual })
+    .from(itemsTable).where(inArray(itemsTable.id, ids));
+  return new Map(rows.map((r: any) => [r.id, { stock: Number(r.currentStock || 0), isVirtual: r.isVirtual === true }]));
+}
+
+/**
+ * 把銷貨單還沒排進出貨單的品項建成一張草稿出貨單（客戶、部門、專案、承辦人、備註都跟著銷貨單）。
+ * 沒有東西可出時回 null。requirePhysical：整張單沒有實體品項（全是服務）就不建。
+ * 呼叫前要先鎖住銷貨單那一列。
+ */
+export async function createRemainingDeliveryNote(
+  tx: any, order: any,
+  opts: { warehouseId?: number | null; requirePhysical?: boolean; activityTitle: string },
+): Promise<{ note: any; customerName: string } | null> {
+  const [customer] = await tx.select({ name: customersTable.name, phone: customersTable.phone, contactPerson: customersTable.contactPerson, address: customersTable.address })
+    .from(customersTable).where(eq(customersTable.id, order.customerId));
+  const allDNs = await tx.select({ items: deliveryNotesTable.items })
+    .from(deliveryNotesTable)
+    .where(and(eq(deliveryNotesTable.salesOrderId, order.id), sql`${deliveryNotesTable.status} IN ('Draft','Submitted','Completed')`));
+  const delivered: Record<number, number> = {};
+  for (const dn of allDNs) for (const item of dn.items as DNItem[]) {
+    delivered[item.itemId] = (delivered[item.itemId] || 0) + item.quantity;
+  }
+  // 沒有對到品項主檔的文字行不能出貨
+  const orderItems = ((order.items as SOItem[]) || []).filter(oi => Number.isInteger(Number(oi?.itemId)) && Number(oi.itemId) > 0);
+  const soItemIds = orderItems.map(oi => oi.itemId);
+  const virtualIds = new Set<number>();
+  const costById = new Map<number, number>();
+  if (soItemIds.length > 0) {
+    const rows = await tx.select({ id: itemsTable.id, isVirtual: itemsTable.isVirtual, movingAvgCost: itemsTable.movingAvgCost, buyingPrice: itemsTable.buyingPrice })
+      .from(itemsTable).where(inArray(itemsTable.id, soItemIds));
+    for (const r of rows) {
+      if (r.isVirtual) virtualIds.add(r.id);
+      costById.set(r.id, r.isVirtual ? 0 : (Number(r.movingAvgCost) || Number(r.buyingPrice) || 0));
+    }
+  }
+  const remainingItems: DNItem[] = [];
+  let totalAmount = 0;
+  for (const oi of orderItems) {
+    if (!costById.has(oi.itemId)) continue; // 品項主檔已經不在了
+    const taken = Math.min(delivered[oi.itemId] || 0, Number(oi.quantity));
+    delivered[oi.itemId] = (delivered[oi.itemId] || 0) - taken;
+    const remaining = Number(oi.quantity) - taken;
+    if (remaining > 0) {
+      const amount = remaining * oi.rate;
+      totalAmount += amount;
+      remainingItems.push({ itemId: oi.itemId, itemName: oi.itemName, quantity: remaining, rate: oi.rate, amount, isVirtual: virtualIds.has(oi.itemId), unitCost: costById.get(oi.itemId) ?? 0, ...lineTexts({ specification: oi.specification, note: oi.summary }) });
+    }
+  }
+  if (remainingItems.length === 0) return null;
+  if (opts.requirePhysical && remainingItems.every(item => item.isVirtual)) return null;
+  let warehouseId: number | null = opts.warehouseId ?? null;
+  if (!warehouseId && order.warehouseCode) {
+    const [wh] = await tx.select({ id: warehousesTable.id }).from(warehousesTable).where(eq(warehousesTable.name, order.warehouseCode)).limit(1);
+    warehouseId = wh?.id ?? null;
+  }
+  const [note] = await tx.insert(deliveryNotesTable).values({
+    noteNumber: await nextDocNumber(tx, "delivery_notes", "note_number", "DN", generateDNNumber), salesOrderId: order.id, customerId: order.customerId,
+    warehouseId,
+    deliveryDate: order.deliveryDate || todayTaipei(),
+    totalAmount: String(totalAmount), items: remainingItems,
+    departmentId: order.departmentId, projectId: order.projectId, handlerId: order.handlerId,
+    contactInfo: optionalText([customer?.contactPerson, customer?.phone].filter(Boolean).join(" "), 200),
+    shippingAddress: optionalText(customer?.address, 500),
+    remarks: order.remarks || null,
+  }).returning();
+  await tx.insert(activitiesTable).values({
+    type: "create", title: opts.activityTitle,
+    description: `${note.noteNumber} - ${customer?.name || "客戶"}`, module: "Sales",
+  });
+  return { note, customerName: customer?.name || "Unknown" };
+}
+
+/** 銷貨單成立時自動建一張草稿出貨單：歷史單、沒有實體品項的單不建 */
+export async function autoCreateDeliveryNoteOnConfirm(tx: any, order: any): Promise<{ id: number; noteNumber: string } | null> {
+  if (order.orderSource === "ecount") return null;
+  const created = await createRemainingDeliveryNote(tx, order, { requirePhysical: true, activityTitle: "銷貨單成立，自動建立出貨單" });
+  return created ? { id: created.note.id, noteNumber: created.note.noteNumber } : null;
+}
+
 export async function recalcOrderStatus(
   salesOrderId: number,
   opts?: { extraReturnItems?: Array<{ itemId: number; quantity: number }> },
@@ -166,7 +250,7 @@ export async function recalcOrderStatus(
     if (qty > 0) anyFulfilled = true;
   }
 
-  const newStatus = allFulfilled ? "Completed" : anyFulfilled ? "To Deliver" : "Draft";
+  const newStatus = nextOrderStatus(order.status, allFulfilled, anyFulfilled);
   await tx.update(salesOrdersTable).set({ status: newStatus }).where(eq(salesOrdersTable.id, salesOrderId));
   // 狀態變動後同步營收分錄（退回 Draft 會移除分錄；成立狀態間互轉不動分錄）
   await syncSalesOrderJournalEntry(tx, salesOrderId);
@@ -187,7 +271,25 @@ router.get("/delivery-notes", async (_req, res): Promise<void> => {
     .from(deliveryNotesTable)
     .innerJoin(customersTable, eq(deliveryNotesTable.customerId, customersTable.id))
     .orderBy(desc(deliveryNotesTable.deliveryDate), desc(deliveryNotesTable.id));
-  res.json(notes.map(n => ({ ...n, totalAmount: Number(n.totalAmount) })));
+  // 每張出貨單對應的銷貨單出到哪了：未出貨／部分出貨／已出完
+  const orderIds = Array.from(new Set(notes.map(n => n.salesOrderId).filter((id): id is number => id != null)));
+  const orders = orderIds.length > 0
+    ? await db.select({ id: salesOrdersTable.id, orderNumber: salesOrdersTable.orderNumber, status: salesOrdersTable.status }).from(salesOrdersTable).where(inArray(salesOrdersTable.id, orderIds))
+    : [];
+  const orderOf = new Map(orders.map(o => [o.id, o]));
+  const shippedOrders = new Set(notes.filter(n => n.salesOrderId != null && (n.status === "Submitted" || n.status === "Completed")).map(n => n.salesOrderId as number));
+  // 還沒出貨的單：先算好庫存夠不夠，畫面才能提示並擋下「確認出貨」
+  const drafts = notes.filter(n => n.status === "Draft");
+  const stockOf = await loadStock(db, drafts.flatMap(n => ((n.items as DNItem[]) || []).map(i => i.itemId)));
+  res.json(notes.map(n => {
+    const order = n.salesOrderId != null ? orderOf.get(n.salesOrderId) : undefined;
+    return {
+      ...n, totalAmount: Number(n.totalAmount),
+      salesOrderNumber: order?.orderNumber ?? null,
+      orderShipping: !order ? null : order.status === "Completed" ? "done" : shippedOrders.has(order.id) ? "partial" : "none",
+      shortages: n.status === "Draft" ? stockShortages((n.items as DNItem[]) || [], stockOf) : [],
+    };
+  }));
 });
 
 router.post("/delivery-notes", async (req, res): Promise<void> => {
@@ -198,12 +300,17 @@ router.post("/delivery-notes", async (req, res): Promise<void> => {
   const handlerId = optionalId(req.body.handlerId);
   if (handlerId === undefined) { res.status(400).json({ error: "承辦人格式不正確" }); return; }
 
+  let linkedProjectId: number | null = null;
+  let linkedDepartmentId: number | null = null;
   if (salesOrderId) {
     const [so] = await db.select().from(salesOrdersTable).where(eq(salesOrdersTable.id, salesOrderId));
     if (!so) { res.status(400).json({ error: "銷貨單不存在" }); return; }
     // 舊系統搬來的歷史單：貨早就出了，再建出貨單會重複扣庫存
     if (so.orderSource === "ecount") { res.status(400).json({ error: "這是從舊系統（Ecount）搬過來的歷史單據，不能再建立出貨單" }); return; }
     if (so.customerId !== customerId) { res.status(400).json({ error: "客戶與銷貨單不符" }); return; }
+    // 出貨單的專案、部門跟著銷貨單走（銷貨單有設才鎖）
+    if (so.projectId != null) linkedProjectId = so.projectId;
+    if (so.departmentId != null) linkedDepartmentId = so.departmentId;
   }
 
   const orderItems: DNItem[] = [];
@@ -247,8 +354,8 @@ router.post("/delivery-notes", async (req, res): Promise<void> => {
         noteNumber: await nextDocNumber(tx, "delivery_notes", "note_number", "DN", generateDNNumber), salesOrderId: salesOrderId || null, customerId,
         warehouseId: warehouseId || null, deliveryDate, totalAmount: String(totalAmount),
         items: orderItems, remarks: remarks || null,
-        departmentId: departmentId ? Number(departmentId) : null,
-        projectId: projectId ? Number(projectId) : null,
+        departmentId: linkedDepartmentId ?? (departmentId ? Number(departmentId) : null),
+        projectId: linkedProjectId ?? (projectId ? Number(projectId) : null),
         handlerId, contactInfo: optionalText(req.body.contactInfo, 200), shippingAddress: optionalText(req.body.shippingAddress, 500),
       }).returning();
       const [cust] = await tx.select({ name: customersTable.name }).from(customersTable).where(eq(customersTable.id, customerId));
@@ -338,8 +445,11 @@ router.get("/delivery-notes/:id", async (req, res): Promise<void> => {
   const [handler] = note.handlerId ? await db.select({ firstName: employeesTable.firstName, lastName: employeesTable.lastName }).from(employeesTable).where(eq(employeesTable.id, note.handlerId)) : [];
   const [warehouse] = note.warehouseId ? await db.select({ name: warehousesTable.name }).from(warehousesTable).where(eq(warehousesTable.id, note.warehouseId)) : [];
   const [sourceOrder] = note.salesOrderId ? await db.select({ orderNumber: salesOrdersTable.orderNumber }).from(salesOrdersTable).where(eq(salesOrdersTable.id, note.salesOrderId)) : [];
+  const shortages = note.status === "Draft"
+    ? stockShortages((note.items as DNItem[]) || [], await loadStock(db, ((note.items as DNItem[]) || []).map(i => i.itemId)))
+    : [];
   res.json({
-    ...note, totalAmount: Number(note.totalAmount),
+    ...note, totalAmount: Number(note.totalAmount), shortages,
     handlerName: handler ? `${handler.firstName || ""}${/^[A-Za-z]/.test(handler.lastName || "") ? " " : ""}${handler.lastName || ""}`.trim() : null,
     warehouseName: warehouse?.name ?? null, salesOrderNumber: sourceOrder?.orderNumber ?? null,
   });
@@ -396,7 +506,14 @@ router.patch("/delivery-notes/:id", async (req, res): Promise<void> => {
     }
     if (warehouseId !== undefined) updateData.warehouseId = warehouseId === null || warehouseId === "" ? null : Number(warehouseId);
     if (departmentId !== undefined) updateData.departmentId = departmentId === null ? null : Number(departmentId);
-    if (projectId !== undefined) updateData.projectId = projectId === null ? null : Number(projectId);
+    if (projectId !== undefined) {
+      const pid = projectId === null || projectId === "" ? null : Number(projectId);
+      if (existing.salesOrderId) {
+        const [so] = await db.select({ projectId: salesOrdersTable.projectId }).from(salesOrdersTable).where(eq(salesOrdersTable.id, existing.salesOrderId));
+        if (so?.projectId != null && so.projectId !== pid) { res.status(400).json({ error: "專案要跟銷貨單一樣，不能改成別的專案" }); return; }
+      }
+      updateData.projectId = pid;
+    }
     if (req.body.handlerId !== undefined) {
       const hid = optionalId(req.body.handlerId);
       if (hid === undefined) { res.status(400).json({ error: "承辦人格式不正確" }); return; }
@@ -545,50 +662,10 @@ router.post("/delivery-notes/from-order/:orderId", async (req, res): Promise<voi
       if (order.status === "Completed" || order.status === "Cancelled") {
         throw new Error(`訂單狀態為「${order.status}」，無法建立出貨單`);
       }
-      const [customer] = await tx.select({ name: customersTable.name }).from(customersTable)
-        .where(eq(customersTable.id, order.customerId));
-      const allDNs = await tx.select({ items: deliveryNotesTable.items })
-        .from(deliveryNotesTable)
-        .where(and(eq(deliveryNotesTable.salesOrderId, orderId), sql`${deliveryNotesTable.status} IN ('Draft','Submitted','Completed')`));
-      const delivered: Record<number, number> = {};
-      for (const dn of allDNs) for (const item of dn.items as DNItem[]) {
-        delivered[item.itemId] = (delivered[item.itemId] || 0) + item.quantity;
-      }
-      const orderItems = order.items as SOItem[];
-      const soItemIds = orderItems.map(oi => oi.itemId).filter(Boolean);
-      const virtualIds = new Set<number>();
-      const costById = new Map<number, number>();
-      if (soItemIds.length > 0) {
-        const rows = await tx.select({ id: itemsTable.id, isVirtual: itemsTable.isVirtual, movingAvgCost: itemsTable.movingAvgCost, buyingPrice: itemsTable.buyingPrice })
-          .from(itemsTable).where(inArray(itemsTable.id, soItemIds));
-        for (const r of rows) {
-          if (r.isVirtual) virtualIds.add(r.id);
-          costById.set(r.id, r.isVirtual ? 0 : (Number(r.movingAvgCost) || Number(r.buyingPrice) || 0));
-        }
-      }
-      const remainingItems: DNItem[] = [];
-      let totalAmount = 0;
-      for (const oi of orderItems) {
-        const remaining = oi.quantity - (delivered[oi.itemId] || 0);
-        if (remaining > 0) {
-          const amount = remaining * oi.rate;
-          totalAmount += amount;
-          remainingItems.push({ itemId: oi.itemId, itemName: oi.itemName, quantity: remaining, rate: oi.rate, amount, isVirtual: virtualIds.has(oi.itemId), unitCost: costById.get(oi.itemId) ?? 0, ...lineTexts({ specification: oi.specification, note: oi.summary }) });
-        }
-      }
-      if (remainingItems.length === 0) throw new Error("所有品項已完成出貨");
-      const [note] = await tx.insert(deliveryNotesTable).values({
-        noteNumber: await nextDocNumber(tx, "delivery_notes", "note_number", "DN", generateDNNumber), salesOrderId: orderId, customerId: order.customerId,
-        warehouseId: Number(req.body?.warehouseId) || null,
-        deliveryDate: order.deliveryDate || todayTaipei(),
-        totalAmount: String(totalAmount), items: remainingItems,
-        departmentId: order.departmentId, projectId: order.projectId, handlerId: order.handlerId,
-      }).returning();
-      await tx.insert(activitiesTable).values({
-        type: "create", title: "從銷貨單建立出貨單",
-        description: `${note.noteNumber} - ${customer?.name || "客戶"}`, module: "Sales",
-      });
-      return { note, customerName: customer?.name || "Unknown" };
+      if (order.orderSource === "ecount") throw new Error("這是從舊系統（Ecount）搬過來的歷史單據，不能再建立出貨單");
+      const created = await createRemainingDeliveryNote(tx, order, { warehouseId: Number(req.body?.warehouseId) || null, activityTitle: "從銷貨單建立出貨單" });
+      if (!created) throw new Error("所有品項已完成出貨");
+      return created;
     });
     res.status(201).json({ ...result.note, customerName: result.customerName, totalAmount: Number(result.note.totalAmount) });
   } catch (err: any) {

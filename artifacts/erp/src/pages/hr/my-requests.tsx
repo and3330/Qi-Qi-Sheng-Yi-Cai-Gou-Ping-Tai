@@ -22,6 +22,8 @@ export default function MyRequestsPage() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<RequestDoc | null>(null);
+  // 自己還沒送出的草稿：點開是可以繼續改的表單（老闆 2026-12-17）
+  const [editing, setEditing] = useState<RequestDoc | null>(null);
   // 收款申請：收到客戶的錢，送財務確認（老闆 2026-11-18）
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [viewingReceipt, setViewingReceipt] = useState<ReceiptRequest | null>(null);
@@ -45,16 +47,17 @@ export default function MyRequestsPage() {
   const waiting = list.filter(r => r.status === "Pending" || r.status === "Approved");
   return (
     <div className="space-y-4 md:space-y-6">
-      <PageHeader title="我的申請" description="請款、付款申請，以及收到客戶款項的收款申請，都從這裡送出。送出後由主管與財務審批，這裡可以看進度。"
+      <PageHeader title="我的申請" description="請款、付款申請，以及收到客戶款項的收款申請，都從這裡送出。付款申請可以先存草稿，改到確定再送出；送出後由主管與財務審批，這裡可以看進度。"
         action={<div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setReceiptOpen(true)} data-testid="button-new-receipt-request"><HandCoins className="h-4 w-4 mr-1" />收款申請</Button>
-          <Button onClick={() => setOpen(true)} data-testid="button-new-request"><Plus className="h-4 w-4 mr-1" />新增申請</Button>
+          <Button onClick={() => { setEditing(null); setOpen(true); }} data-testid="button-new-request"><Plus className="h-4 w-4 mr-1" />新增申請</Button>
         </div>} />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">草稿</p><p className="text-2xl font-semibold tabular-nums">{list.filter(r => r.selfDraft).length} 張</p><p className="text-xs text-muted-foreground">還沒送出，點開可以繼續改</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">處理中</p><p className="text-2xl font-semibold tabular-nums">{waiting.length} 張</p><p className="text-xs text-muted-foreground">{money(waiting.reduce((s, r) => s + r.amount, 0))}</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">被退回</p><p className="text-2xl font-semibold tabular-nums">{list.filter(r => r.status === "Rejected").length} 張</p><p className="text-xs text-muted-foreground">請看退回原因後重送</p></CardContent></Card>
-        <Card className="col-span-2 md:col-span-1"><CardContent className="p-4"><p className="text-xs text-muted-foreground">已付款</p><p className="text-2xl font-semibold tabular-nums">{list.filter(r => r.status === "Paid").length} 張</p><p className="text-xs text-muted-foreground">{money(list.filter(r => r.status === "Paid").reduce((s, r) => s + r.amount, 0))}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">已付款</p><p className="text-2xl font-semibold tabular-nums">{list.filter(r => r.status === "Paid").length} 張</p><p className="text-xs text-muted-foreground">{money(list.filter(r => r.status === "Paid").reduce((s, r) => s + r.amount, 0))}</p></CardContent></Card>
       </div>
 
       {isLoading ? <p className="text-sm text-muted-foreground">讀取中…</p> : list.length === 0 ? (
@@ -62,7 +65,7 @@ export default function MyRequestsPage() {
       ) : (
         <div className="space-y-3">
           {list.map(request => (
-            <button key={request.id} type="button" onClick={() => setViewing(request)} className="block w-full rounded-xl border bg-card p-4 text-left shadow-sm transition-colors hover:bg-muted/40 active:bg-muted/60" data-testid={`card-request-${request.id}`}>
+            <button key={request.id} type="button" onClick={() => { if (request.selfDraft) { setEditing(request); setOpen(true); } else setViewing(request); }} className="block w-full rounded-xl border bg-card p-4 text-left shadow-sm transition-colors hover:bg-muted/40 active:bg-muted/60" data-testid={`card-request-${request.id}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium break-words">{request.lines?.length ? [...new Set(request.lines.map(l => l.summary))].join("、") : (request.remarks || "").split("\n")[1]?.replace(/^・/, "") || request.requestNumber}</p>
@@ -73,6 +76,7 @@ export default function MyRequestsPage() {
                   <span className="mt-1 inline-block"><RequestStatusBadge status={request.status} /></span>
                 </div>
               </div>
+              {request.selfDraft && <p className="mt-2 text-xs text-amber-700">草稿，還沒送出。點開繼續修改，確定後按「送出審批」。</p>}
               {request.approval && <p className="mt-2 text-xs">{approvalSteps(request.approval)}</p>}
               {request.status === "Rejected" && request.approval?.comments && <p className="mt-1 text-xs text-destructive">退回原因：{request.approval.comments}</p>}
             </button>
@@ -104,7 +108,7 @@ export default function MyRequestsPage() {
       <ReceiptRequestForm open={receiptOpen} onOpenChange={setReceiptOpen} onCreated={() => queryClient.invalidateQueries({ queryKey: ["/my-receipt-requests"] })} />
       <ReceiptRequestWindow request={viewingReceipt} onClose={() => setViewingReceipt(null)} />
 
-      <PaymentRequestForm open={open} onOpenChange={setOpen} onCreated={() => queryClient.invalidateQueries({ queryKey: ["/my-requests"] })} />
+      <PaymentRequestForm open={open} onOpenChange={next => { setOpen(next); if (!next) setEditing(null); }} allowDraft draft={editing} onCreated={() => queryClient.invalidateQueries({ queryKey: ["/my-requests"] })} />
 
       <DocWindow open={viewing !== null} onClose={() => setViewing(null)} name="付款申請" number={viewing?.requestNumber} status={viewing && <RequestStatusBadge status={viewing.status} />}
         footer={<>

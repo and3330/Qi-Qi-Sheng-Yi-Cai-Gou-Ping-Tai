@@ -27,6 +27,9 @@ export interface RequestDoc {
   dueDate?: string | null; paymentMethod?: string | null; bankAccount?: string | null;
   category?: string | null; memo?: string | null;
   approval?: RequestApproval | null; lines?: RequestLine[] | null;
+  projectId?: number | null; departmentId?: number | null;
+  /** 申請人自己還沒送出的草稿（只有本人看得到）；payTarget 是草稿表頭選的對象 */
+  selfDraft?: boolean; payTarget?: { payTo: string; payeeId: number; payeeName: string } | null;
 }
 interface Options { me: { username: string; displayName: string }; categories: string[]; projects: Array<{ id: number; name: string; parentId: number | null; isActive?: boolean; startDate?: string | null; endDate?: string | null }>; departments: Array<{ id: number; name: string; isActive?: boolean }>; payees: Array<{ id: number; name: string }>; finance?: boolean }
 interface InvoiceOption { id: number; invoiceNumber: string; invoiceType: string; outstandingAmount: string | number; customerId: number | null; supplierId: number | null; customerName?: string | null; supplierName?: string | null }
@@ -52,7 +55,7 @@ export function RequestStatusBadge({ status }: { status: string }) {
 
 /** 付給誰：一個人就寫名字，好幾個人寫「某某 等 N 人」 */
 export function payeesText(request: RequestDoc): string {
-  const names = request.lines?.length ? [...new Set(request.lines.map(l => l.payee))] : [request.payeeName || request.supplierName || request.customerName || "—"];
+  const names = request.lines?.some(l => l.payee) ? [...new Set(request.lines.map(l => l.payee))] : [request.payeeName || request.supplierName || request.customerName || request.payTarget?.payeeName || "—"];
   return names.length > 1 ? `${names[0]} 等 ${names.length} 人` : names[0];
 }
 
@@ -191,11 +194,15 @@ const emptyForm = () => ({ payee: null as PayeeChoice | null, category: "專案�
 /**
  * 新增付款申請的表單。員工和財務用的是同一張，送出後一樣進審批；
  * 財務多一區「財務欄位」（到期日、付款方式、銀行帳號、關聯發票）。
+ * 老闆 2026-12-17：送出前可以先存草稿、反覆修改，確定後再送出。
+ * allowDraft：顯示「存草稿」（只在「我的申請」開，草稿只有本人看得到）；draft：打開一張自己的草稿繼續改。
  */
-export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated?: () => void }) {
+export function PaymentRequestForm({ open, onOpenChange, onCreated, allowDraft = false, draft = null }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated?: () => void; allowDraft?: boolean; draft?: RequestDoc | null }) {
   const { toast } = useToast();
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  /** 表單裡現在放的是哪一張草稿的內容（0＝新增） */
+  const loadedDraft = useRef(0);
   const [files, setFiles] = useState<File[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const { data: options } = useQuery({ queryKey: ["/my-requests/options"], queryFn: () => call<Options>("my-requests/options"), staleTime: 5 * 60 * 1000 });
@@ -221,14 +228,36 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
 
   // 員工報帳最常見的情況先幫忙帶好：付給自己、上次用的專案和部門（財務開單對象不固定，不預帶）
   useEffect(() => {
-    if (!open || !options || finance) return;
+    if (!open || !options || finance || draft) return;
     const last = readLastChoice();
     setForm(f => {
       if (f.payee || f.projectId || f.departmentId) return f;
       const project = last.projectId && (options.projects ?? []).some(p => String(p.id) === last.projectId) ? last.projectId : "";
       return { ...f, payee: myName ? { name: myName, kind: "self" } as PayeeChoice : null, projectId: project, departmentId: project ? last.departmentId : "" };
     });
-  }, [open, options, finance, myName]);
+  }, [open, options, finance, myName, draft]);
+
+  // 打開草稿：把上次存的內容帶回表單；從草稿換回新增時清空
+  useEffect(() => {
+    // 關掉表單就把草稿內容清掉：下次打開同一張草稿，帶回來的是存檔的內容，不是上次沒存的修改
+    if (!open) { if (loadedDraft.current) { loadedDraft.current = 0; setForm(emptyForm()); setFiles([]); } return; }
+    if (!draft) {
+      if (loadedDraft.current) { loadedDraft.current = 0; setForm(emptyForm()); setFiles([]); }
+      return;
+    }
+    if (!options || loadedDraft.current === draft.id) return;
+    loadedDraft.current = draft.id;
+    const t = draft.payTarget;
+    const payee: PayeeChoice | null = !t || t.payTo === "none" ? null
+      : t.payTo === "self" ? { name: myName, kind: "self" }
+        : t.payeeId ? { name: t.payeeName, kind: "supplier", id: t.payeeId }
+          : t.payeeName ? { name: t.payeeName, kind: "other" } : null;
+    const lines = (draft.lines ?? []).map(l => ({ summary: l.summary, amount: l.amount ? String(l.amount) : "" }));
+    while (lines.length < START_ROWS) lines.push({ ...emptyLine });
+    setFiles([]);
+    setForm({ ...emptyForm(), payee, category: draft.category || "專案雜費", projectId: draft.projectId ? String(draft.projectId) : "", departmentId: draft.departmentId ? String(draft.departmentId) : "",
+      requestDate: draft.requestDate || todayText(), memo: draft.memo || "", lines, dueDate: draft.dueDate || "", paymentMethod: draft.paymentMethod || "", bankAccount: draft.bankAccount || "" });
+  }, [open, draft, options, myName]);
 
   const reset = () => { setForm(emptyForm()); setFiles([]); };
   /** 已經填了東西：按「重新輸入」前先問一次 */
@@ -237,6 +266,47 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
     const inv = openInvoices.find(x => String(x.id) === id);
     // 選了發票：對象就是發票上的客戶／供應商，金額先帶還沒付完的金額，一張發票一行
     setForm(f => ({ ...f, invoiceId: id, payee: inv ? { name: inv.supplierName || inv.customerName || "", kind: inv.supplierId ? "supplier" : "customer", id: inv.supplierId ?? inv.customerId ?? undefined } : f.payee, lines: inv ? [{ summary: f.lines[0]?.summary || `發票 ${inv.invoiceNumber}`, amount: String(Number(inv.outstandingAmount)) }] : f.lines }));
+  };
+
+  /** 存草稿：欄位可以還沒填完，只有自己看得到，不會進審批 */
+  const saveDraft = async () => {
+    if (!dirty && !draft) { toast({ title: "還沒有填任何內容", variant: "destructive" }); return; }
+    setSaving(true);
+    try {
+      const lines = form.lines.filter(line => line.summary.trim() || line.amount);
+      const target = form.payee ? payTarget() : { payTo: "none" };
+      const body = {
+        draft: true, ...target, category: form.category,
+        projectId: form.projectId ? Number(form.projectId) : undefined, departmentId: form.departmentId ? Number(form.departmentId) : undefined, requestDate: form.requestDate,
+        memo: form.memo, lines: lines.map(line => ({ ...target, summary: line.summary, amount: Number(line.amount) || 0 })),
+        ...(finance ? { dueDate: form.dueDate || undefined, paymentMethod: form.paymentMethod || undefined, bankAccount: form.bankAccount || undefined } : {}),
+      };
+      const made = draft
+        ? await post<{ id: number; requestNumber: string; amount: number }>(`my-requests/${draft.id}`, body, "PUT")
+        : await post<{ id: number; requestNumber: string; amount: number }>("my-requests", body);
+      if (files.length > 0) {
+        try { await uploadFiles(made.id, files); }
+        catch (e) { toast({ title: "草稿已存，但附件沒傳上去", description: `${e instanceof Error ? e.message : "請再試一次"}。點開這張草稿可以補附件。`, variant: "destructive" }); }
+      }
+      toast({ title: "已存成草稿，還沒送出", description: `${made.requestNumber}・在「我的申請」點開可以繼續修改，確定後再按送出審批。` });
+      onOpenChange(false); loadedDraft.current = 0; reset();
+      onCreated?.();
+    } catch (e) {
+      toast({ title: "草稿沒有存成功", description: e instanceof Error ? e.message : "請稍後再試", variant: "destructive" });
+    } finally { setSaving(false); }
+  };
+
+  const deleteDraft = async () => {
+    if (!draft || !window.confirm(`刪除草稿 ${draft.requestNumber}？刪掉就沒有了。`)) return;
+    setSaving(true);
+    try {
+      await call(`my-requests/${draft.id}`, { method: "DELETE" });
+      toast({ title: "草稿已刪除" });
+      onOpenChange(false); loadedDraft.current = 0; reset();
+      onCreated?.();
+    } catch (e) {
+      toast({ title: "沒有刪掉", description: e instanceof Error ? e.message : "請稍後再試", variant: "destructive" });
+    } finally { setSaving(false); }
   };
 
   const submit = async () => {
@@ -260,12 +330,12 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
         await post(`payment-requests/${created.id}`, { status: "Pending" }, "PATCH");
         made = { id: created.id, requestNumber: created.requestNumber, amount: total };
       } else {
-        made = await post<{ id: number; requestNumber: string; amount: number }>("my-requests", {
+        made = await post<{ id: number; requestNumber: string; amount: number }>(draft ? `my-requests/${draft.id}` : "my-requests", {
           category: form.category,
           projectId: Number(form.projectId), departmentId: form.departmentId ? Number(form.departmentId) : undefined, requestDate: form.requestDate,
           memo: form.memo, lines: lines.map(line => ({ ...payTarget(), summary: line.summary, amount: Number(line.amount) })),
           ...(finance ? { dueDate: form.dueDate || undefined, paymentMethod: form.paymentMethod || undefined, bankAccount: form.bankAccount || undefined } : {}),
-        });
+        }, draft ? "PUT" : "POST");
       }
       try { localStorage.setItem(LAST_CHOICE_KEY, JSON.stringify({ projectId: form.projectId, departmentId: form.departmentId })); } catch { /* 存不了不影響送單 */ }
       // 單已經送出；照片另外傳，傳失敗也不影響這張單，可以到單裡補
@@ -275,7 +345,7 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
         catch (e) { toast({ title: "申請已送出，但附件沒傳上去", description: `${e instanceof Error ? e.message : "請再試一次"}。點開這張申請可以補附件。`, variant: "destructive" }); }
       }
       toast({ title: "已送出，等待審批", description: `${made.requestNumber}・${money(made.amount)}${uploadNote}` });
-      onOpenChange(false); reset();
+      onOpenChange(false); loadedDraft.current = 0; reset();
       onCreated?.();
     } catch (e) {
       toast({ title: "沒有送出", description: e instanceof Error ? e.message : "請稍後再試", variant: "destructive" });
@@ -288,12 +358,18 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
     <DocWindow
       open={open}
       onClose={() => onOpenChange(false)}
-      name="新增付款申請"
-      description="送出後會進到主管與財務的審批，核准後由財務付款。金額與對象送出後不能自己改，寫錯請撤回重送。"
+      name={draft ? "修改草稿" : "新增付款申請"}
+      number={draft?.requestNumber}
+      description={allowDraft || draft
+        ? "還沒確定可以先按「存草稿」，之後回來繼續改，草稿只有自己看得到。按「送出審批」後才會進到主管與財務的審批；送出後金額與對象不能自己改，寫錯請撤回重送。"
+        : "送出後會進到主管與財務的審批，核准後由財務付款。金額與對象送出後不能自己改，寫錯請撤回重送。"}
       wide
       footer={<>
         <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-        <Button variant="outline" disabled={saving} onClick={() => { if (!dirty || window.confirm("把這張申請已經填的內容全部清掉，重新輸入？")) reset(); }} data-testid="button-reset-request"><RotateCcw className="mr-1 h-4 w-4" />重新輸入</Button>
+        {draft
+          ? <Button variant="outline" className="text-destructive" disabled={saving} onClick={deleteDraft} data-testid="button-delete-draft"><Trash2 className="mr-1 h-4 w-4" />刪除草稿</Button>
+          : <Button variant="outline" disabled={saving} onClick={() => { if (!dirty || window.confirm("把這張申請已經填的內容全部清掉，重新輸入？")) reset(); }} data-testid="button-reset-request"><RotateCcw className="mr-1 h-4 w-4" />重新輸入</Button>}
+        {(allowDraft || draft) && !invoice && <Button variant="outline" disabled={saving} onClick={saveDraft} data-testid="button-save-draft">{saving ? "處理中…" : "存草稿"}</Button>}
         <Button onClick={submit} disabled={saving || !(total > 0)} data-testid="button-submit-request">{saving ? "送出中…" : `送出審批（${money(total)}）`}</Button>
       </>}
     >
@@ -350,7 +426,8 @@ export function PaymentRequestForm({ open, onOpenChange, onCreated }: { open: bo
             <DocFormRow label="備註" htmlFor="req-desc" top hint="怎麼算的、哪一堂課、哪張收據；只留在這張單上。">
               <Textarea id="req-desc" rows={3} value={form.memo} onChange={e => setForm(f => ({ ...f, memo: e.target.value }))} placeholder={"例如：\n樂善國小 一次課 1000，15 次課共 15000\n二重國中車馬費 72×12＝864"} />
             </DocFormRow>
-            <DocFormRow label="附件" top hint={files.length === 0 ? `收據／發票照片。選填，最多 ${MAX_FILES} 個，照片或 PDF。有附收據審批比較快。` : undefined}>
+            {draft && <DocFormRow label="已附的附件" top><RequestAttachments requestId={draft.id} editable source="my-requests" /></DocFormRow>}
+            <DocFormRow label={draft ? "再加附件" : "附件"} top hint={files.length === 0 ? `收據／發票照片。選填，最多 ${MAX_FILES} 個，照片或 PDF。有附收據審批比較快。` : undefined}>
               <input ref={fileInput} type="file" accept={ACCEPT} multiple className="hidden" onChange={e => { const picked = Array.from(e.target.files ?? []); setFiles(f => [...f, ...picked].slice(0, MAX_FILES)); e.target.value = ""; }} data-testid="input-new-request-files" />
               <Button type="button" variant="outline" className="min-h-10" disabled={files.length >= MAX_FILES} onClick={() => fileInput.current?.click()}><Paperclip className="h-4 w-4 mr-1" />拍照或選檔案</Button>
               {files.length > 0 && (

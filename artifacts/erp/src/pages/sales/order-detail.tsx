@@ -388,7 +388,10 @@ export default function SalesOrderDetail() {
         throw new Error(body.error || "更新失敗");
       }
       setOrder((prev: any) => ({ ...prev, status: body.status }));
-      toast({ title: `已更新為「${statusMap[body.status] || body.status}」` });
+      toast({
+        title: `已更新為「${statusMap[body.status] || body.status}」`,
+        description: body.autoDeliveryNote ? `已自動建立出貨單 ${body.autoDeliveryNote.noteNumber}，倉庫出貨後這張銷貨單會自動變成已完成。` : undefined,
+      });
     } catch (error: any) {
       toast({ title: "沒有成功", description: error?.message, variant: "destructive" });
     } finally { setStatusBusy(false); }

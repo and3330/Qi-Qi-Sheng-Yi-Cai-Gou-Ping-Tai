@@ -8,7 +8,7 @@ import { requireAuth } from "../middleware/require-auth";
 import { postAutoJournal, todayTaipei } from "../lib/inventory-journal";
 import { bankFeeLines, cashLineAccount, isRealDate, leafAccount, parseActualCash, parseBankFee } from "../lib/cash-accounts";
 import { partyLineText, requestLines } from "../lib/voucher-entry-text";
-import { approvalProgress, requestContent } from "./my-requests";
+import { approvalProgress, isSelfDraft, requestContent } from "./my-requests";
 import { documentAttachments, sendAttachment } from "../lib/document-attachments";
 import { registerChangeHandler, submitChangeRequest } from "../lib/change-requests";
 import { assertPeriodOpen } from "../lib/auto-journal";
@@ -51,6 +51,8 @@ router.get("/payment-requests", async (req, res): Promise<void> => {
   const conditions = [];
   if (status) conditions.push(eq(paymentRequestsTable.status, status));
   if (partyType) conditions.push(eq(paymentRequestsTable.partyType, partyType));
+  // 申請人自己還在改的草稿不列出來：還沒送出，只有本人在「我的申請」看得到
+  conditions.push(sql`NOT (${paymentRequestsTable.status} = 'Draft' AND COALESCE(${paymentRequestsTable.metadata}->>'selfDraft', '') = 'true')`);
 
   const requests = await db
     .select({
@@ -238,6 +240,8 @@ router.patch("/payment-requests/:id", async (req, res): Promise<void> => {
 
   const { status, remarks, paymentMethod, bankAccount, dueDate, amount } = req.body;
   const updateData: Record<string, unknown> = {};
+  // 申請人自己的草稿內容可能還沒填完，只能由本人在「我的申請」修改、送出
+  if (isSelfDraft(existing)) { res.status(400).json({ error: "這張是申請人還沒送出的草稿，請由本人到「我的申請」修改後送出" }); return; }
 
   if (status) {
     const allowed = VALID_TRANSITIONS[existing.status] || [];
@@ -502,6 +506,7 @@ router.delete("/payment-requests/:id", async (req, res): Promise<void> => {
   if (existing.status !== "Draft") {
     res.status(400).json({ error: "只能刪除草稿狀態的付款申請" }); return;
   }
+  if (isSelfDraft(existing)) { res.status(400).json({ error: "這張是申請人還沒送出的草稿，請由本人到「我的申請」刪除" }); return; }
   await db.delete(paymentRequestsTable).where(eq(paymentRequestsTable.id, id));
   res.json({ success: true });
 });
