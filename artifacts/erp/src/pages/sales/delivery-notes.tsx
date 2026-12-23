@@ -35,16 +35,25 @@ interface DeliveryNote {
   departmentId?: number | null; projectId?: number | null;
   warehouseId?: number | null; handlerId?: number | null; contactInfo?: string | null; shippingAddress?: string | null;
   handlerName?: string | null; warehouseName?: string | null; salesOrderNumber?: string | null;
+  /** 對應的銷貨單出到哪了 */
+  orderShipping?: "none" | "partial" | "done" | null;
+  /** 還沒出貨的單：庫存不夠的品項 */
+  shortages?: Shortage[];
 }
+interface Shortage { itemId: number; itemName: string; need: number; stock: number }
+const orderShippingText: Record<string, string> = { none: "訂單未出貨", partial: "訂單部分出貨", done: "訂單已出完" };
+const shortageText = (list: Shortage[] | undefined) => (list || []).map(s => `${s.itemName}：要出 ${s.need}，庫存只有 ${s.stock}`).join("；");
+const isShort = (n: { shortages?: Shortage[] }) => (n.shortages?.length || 0) > 0;
 interface Customer { id: number; name: string; remarks?: string | null; taxId?: string | null; phone?: string | null; address?: string | null }
-interface Item { id: number; itemName: string; sellingPrice: string; itemCode?: string | null; specification?: string | null }
+interface Item { id: number; itemName: string; sellingPrice: string; itemCode?: string | null; specification?: string | null; currentStock?: number | string | null; isVirtual?: boolean | null }
 /** 「從銷貨單帶入」選單裡的一張銷貨單 */
 interface OpenOrder { id: number; orderNumber: string; customerId: number; customerName: string; orderDate: string; label: string | null }
 const empName = (e: any) => e ? (e.fullName || e.name || `${e.firstName || ""}${/^[A-Za-z]/.test(e.lastName || "") ? " " : ""}${e.lastName || ""}`.trim()) : "";
 const today = () => new Date().toISOString().slice(0, 10);
 const emptyForm = () => ({ salesOrderId: "", customerId: "", deliveryDate: today(), handlerId: "", warehouseId: "", contactInfo: "", shippingAddress: "", remarks: "", departmentId: "", projectId: "" });
 
-const statusMap: Record<string, string> = { Draft: "草稿", Submitted: "已確認", Completed: "已完成", Cancelled: "已取消" };
+// 出貨狀態：草稿＝單開好了還沒出貨；確認出貨後才扣庫存
+const statusMap: Record<string, string> = { Draft: "待出貨", Submitted: "已出貨", Completed: "已完成", Cancelled: "已取消" };
 const statusColor = (s: string) => s === "Submitted" || s === "Completed" ? "default" : s === "Cancelled" ? "destructive" : "secondary";
 
 interface Department { id: number; name: string }
@@ -84,7 +93,7 @@ export default function DeliveryNotesPage() {
       if (dateTo && n.deliveryDate > dateTo) return false;
       if (search) {
         const q = search.toLowerCase();
-        if (!(n.noteNumber.toLowerCase().includes(q) || customerHit(n.customerName, q))) return false;
+        if (!(n.noteNumber.toLowerCase().includes(q) || (n.salesOrderNumber || "").toLowerCase().includes(q) || customerHit(n.customerName, q))) return false;
       }
       return true;
     });
@@ -92,7 +101,7 @@ export default function DeliveryNotesPage() {
 
   const batch = useBatchSelection(filteredNotes);
   const dnBatchFields: BatchField[] = [
-    {key:"status",label:"狀態",type:"select",options:[{value:"Draft",label:"草稿"},{value:"Submitted",label:"已提交"},{value:"Completed",label:"已完成"}]},
+    {key:"status",label:"狀態",type:"select",options:[{value:"Draft",label:"待出貨"},{value:"Submitted",label:"已出貨"},{value:"Completed",label:"已完成"}]},
   ];
 
   const [form, setForm] = useState(emptyForm);
@@ -210,6 +219,10 @@ export default function DeliveryNotesPage() {
   };
 
   const updateStatus = async (id: number, status: string) => {
+    if (status === "Submitted") {
+      const target = detailNote?.id === id ? detailNote : notes.find(n => n.id === id);
+      if (target && isShort(target)) { toast({ title: "庫存不夠，不能出貨", description: shortageText(target.shortages), variant: "destructive" }); return; }
+    }
     const res = await fetch(`/erp-api/delivery-notes/${id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
     });
@@ -404,7 +417,7 @@ export default function DeliveryNotesPage() {
                   triggerClassName={!form.departmentId ? "border-red-300 bg-red-50" : undefined}
                 />
               </DocFormRow>
-              <DocFormRow label="專案" required>
+              <DocFormRow label="專案" required hint={linkedOrder ? "專案跟著銷貨單走，不能改成別的專案。" : undefined}>
                 <SearchableSelect
                   value={form.projectId}
                   onValueChange={v => setForm(p => ({ ...p, projectId: v }))}
@@ -413,6 +426,7 @@ export default function DeliveryNotesPage() {
                   searchPlaceholder="輸入專案名稱搜尋..."
                   emptyText="找不到符合的專案"
                   triggerClassName={!form.projectId ? "border-red-300 bg-red-50" : undefined}
+                  disabled={linkedOrder && !!form.projectId}
                 />
               </DocFormRow>
               <DocFormRow label="備註" htmlFor="dn-remarks">
@@ -426,6 +440,7 @@ export default function DeliveryNotesPage() {
               items={items}
               priceOf={id => items.find(it => it.id === id)?.sellingPrice}
               remainingLabel="銷貨單還剩"
+              showStock
             />
           </div>
         </DocWindow>
@@ -447,7 +462,7 @@ export default function DeliveryNotesPage() {
               <Label className="text-xs text-muted-foreground">搜尋</Label>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input className="pl-9" placeholder="單號、客戶名稱..." value={search} onChange={e => setSearch(e.target.value)} />
+                <Input className="pl-9" placeholder="出貨單號、銷貨單號、客戶名稱..." value={search} onChange={e => setSearch(e.target.value)} />
               </div>
             </div>
             <div className="text-sm text-muted-foreground pb-2">共 {filteredNotes.length} 筆</div>
@@ -474,9 +489,15 @@ export default function DeliveryNotesPage() {
                     <div className="text-xs text-muted-foreground">{n.customerName}</div>
                   </div>
                 </div>
-                <Badge variant={statusColor(n.status)}>{statusMap[n.status] || n.status}</Badge>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge variant={statusColor(n.status)}>{statusMap[n.status] || n.status}</Badge>
+                  {isShort(n) && <Badge variant="destructive">庫存不足</Badge>}
+                </div>
               </div>
+              {isShort(n) && <p className="text-xs text-red-600">{shortageText(n.shortages)}</p>}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                {n.salesOrderNumber && <><div className="text-muted-foreground">銷貨單</div><div className="text-right">{n.salesOrderNumber}{n.orderShipping ? `（${orderShippingText[n.orderShipping]}）` : ""}</div></>}
+                {n.projectId != null && <><div className="text-muted-foreground">專案</div><div className="text-right">{projs.find(p => p.id === n.projectId)?.name || ""}</div></>}
                 <div className="text-muted-foreground">出貨日期</div><div className="text-right">{n.deliveryDate}</div>
                 <div className="text-muted-foreground">金額</div><div className="text-right font-mono">${n.totalAmount.toLocaleString()}</div>
               </div>
@@ -485,7 +506,7 @@ export default function DeliveryNotesPage() {
                 {n.status === "Draft" && (
                   <>
                     <Button size="sm" variant="outline" className="h-8" onClick={() => openEdit(n)}><Pencil className="h-3.5 w-3.5 mr-1" />編輯</Button>
-                    <Button size="sm" variant="outline" className="h-8 text-green-700 border-green-300" onClick={() => updateStatus(n.id, "Submitted")}><Check className="h-3.5 w-3.5 mr-1" />確認出貨</Button>
+                    <Button size="sm" variant="outline" className="h-8 text-green-700 border-green-300" disabled={isShort(n)} onClick={() => updateStatus(n.id, "Submitted")}><Check className="h-3.5 w-3.5 mr-1" />確認出貨</Button>
                     <Button size="sm" variant="ghost" className="h-8 text-destructive" onClick={() => handleDelete(n.id)}><Trash2 className="h-3.5 w-3.5 mr-1" />刪除</Button>
                   </>
                 )}
@@ -510,26 +531,38 @@ export default function DeliveryNotesPage() {
                 <tr className="border-b bg-gray-50/50">
                   <th className="w-10 px-2"><CheckboxHeader checked={batch.allSelected} indeterminate={batch.someSelected} onChange={batch.toggleAll} /></th>
                   <th className="text-left px-4 py-2.5 font-semibold">單號</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">銷貨單</th>
                   <th className="text-left px-4 py-2.5 font-semibold">客戶</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">專案</th>
                   <th className="text-left px-4 py-2.5 font-semibold">出貨日期</th>
-                  <th className="text-left px-4 py-2.5 font-semibold">狀態</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">出貨狀態</th>
                   <th className="text-right px-4 py-2.5 font-semibold">金額</th>
                   <th className="text-center px-4 py-2.5 font-semibold">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">載入中...</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">載入中...</td></tr>
                 ) : filteredNotes.length === 0 ? (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">尚無資料</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">尚無資料</td></tr>
                 ) : filteredNotes.map(n => (
                   <tr key={n.id} className="border-b hover:bg-gray-50 cursor-pointer" title="點一下看這張出貨單的內容"
                     onClick={(e) => { if ((e.target as HTMLElement).closest("button,select,input,a,label")) return; viewDetail(n.id); }}>
                     <td className="px-2"><CheckboxCell checked={batch.selectedIds.has(n.id)} onChange={() => batch.toggle(n.id)} /></td>
                     <td className="px-4 py-2 font-medium">{n.noteNumber}</td>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      {n.salesOrderNumber || <span className="text-muted-foreground">—</span>}
+                      {n.orderShipping && <div className="text-[11px] text-muted-foreground">{orderShippingText[n.orderShipping]}</div>}
+                    </td>
                     <td className="px-4 py-2">{n.customerName}</td>
-                    <td className="px-4 py-2">{n.deliveryDate}</td>
-                    <td className="px-4 py-2"><Badge variant={statusColor(n.status)}>{statusMap[n.status] || n.status}</Badge></td>
+                    <td className="px-4 py-2">{n.projectId != null ? (projs.find(p => p.id === n.projectId)?.name || "") : ""}</td>
+                    <td className="px-4 py-2 whitespace-nowrap">{n.deliveryDate}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge variant={statusColor(n.status)} data-testid={`dn-status-${n.id}`}>{statusMap[n.status] || n.status}</Badge>
+                        {isShort(n) && <Badge variant="destructive" title={shortageText(n.shortages)} data-testid={`dn-short-${n.id}`}>庫存不足</Badge>}
+                      </div>
+                    </td>
                     <td className="px-4 py-2 text-right font-mono">${n.totalAmount.toLocaleString()}</td>
                     <td className="px-4 py-2 text-center">
                       <div className="flex gap-1 justify-center">
@@ -538,7 +571,7 @@ export default function DeliveryNotesPage() {
                         {n.status === "Draft" && (
                           <>
                             <Button size="sm" variant="outline" onClick={() => openEdit(n)} title="編輯（限草稿）"><Pencil className="h-3 w-3" /></Button>
-                            <Button size="sm" variant="outline" onClick={() => updateStatus(n.id, "Submitted")} title="確認出貨"><Check className="h-3 w-3" /></Button>
+                            <Button size="sm" variant="outline" disabled={isShort(n)} onClick={() => updateStatus(n.id, "Submitted")} title={isShort(n) ? `庫存不夠，不能出貨：${shortageText(n.shortages)}` : "確認出貨"}><Check className="h-3 w-3" /></Button>
                             <Button size="sm" variant="ghost" onClick={() => handleDelete(n.id)} title="刪除"><Trash2 className="h-3 w-3" /></Button>
                           </>
                         )}
@@ -583,7 +616,7 @@ export default function DeliveryNotesPage() {
               {detailNote.status === "Draft" && (
                 <>
                   <Button variant="outline" onClick={() => openEdit(detailNote)}><Pencil className="h-4 w-4 mr-1" />編輯</Button>
-                  <Button onClick={() => updateStatus(detailNote.id, "Submitted")}>確認出貨</Button>
+                  <Button disabled={isShort(detailNote)} title={isShort(detailNote) ? "庫存不夠，不能出貨" : undefined} onClick={() => updateStatus(detailNote.id, "Submitted")} data-testid="button-confirm-delivery">確認出貨</Button>
                 </>
               )}
               {(detailNote.status === "Submitted" || detailNote.status === "Completed") && (
@@ -597,8 +630,18 @@ export default function DeliveryNotesPage() {
             </>
           }
         >
+          {isShort(detailNote) && (
+            <div role="alert" className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="dn-shortage-alert">
+              <p className="font-medium">庫存不夠，這張出貨單現在不能出貨。</p>
+              <ul className="mt-1 list-disc pl-5">
+                {(detailNote.shortages || []).map(s => <li key={s.itemId}>{s.itemName}：要出 {s.need.toLocaleString()}，庫存只有 {s.stock.toLocaleString()}</li>)}
+              </ul>
+              <p className="mt-1 text-xs">請先進貨或盤點補上庫存，或按「編輯」把數量改少、分批出貨。</p>
+            </div>
+          )}
           <DocFields items={[
             ["客戶", detailNote.customerName],
+            ["專案", projs.find(p => p.id === detailNote.projectId)?.name],
             ["出貨日期", detailNote.deliveryDate],
             ["金額", `$${detailNote.totalAmount.toLocaleString()}`],
             ["銷貨單", detailNote.salesOrderNumber],
