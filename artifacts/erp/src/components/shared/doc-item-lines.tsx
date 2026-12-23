@@ -13,7 +13,7 @@ export interface ItemLine {
   /** 從訂單帶入時，這個品項在訂單上還剩多少可以出／收；只用來提醒 */
   remaining?: number;
 }
-export interface CatalogItem { id: number; itemName: string; itemCode?: string | null; specification?: string | null }
+export interface CatalogItem { id: number; itemName: string; itemCode?: string | null; specification?: string | null; currentStock?: number | string | null; isVirtual?: boolean | null }
 
 export const blankLine = (): ItemLine => ({ itemId: "", quantity: "1", rate: "", specification: "", note: "" });
 export const blankLines = (count = 3): ItemLine[] => Array.from({ length: count }, blankLine);
@@ -35,7 +35,7 @@ const money = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits
 /** 含稅金額拆成未稅與 5% 營業稅 */
 const splitTax = (amount: number) => { const net = Math.round((amount / 1.05) * 100) / 100; return { net, tax: Math.round((amount - net) * 100) / 100 }; };
 
-export function DocItemLines({ lines, onChange, items, priceOf, taxInclusive = false, remainingLabel = "訂單還剩" }: {
+export function DocItemLines({ lines, onChange, items, priceOf, taxInclusive = false, remainingLabel = "訂單還剩", showStock = false }: {
   lines: ItemLine[];
   onChange: (lines: ItemLine[]) => void;
   items: CatalogItem[];
@@ -44,8 +44,19 @@ export function DocItemLines({ lines, onChange, items, priceOf, taxInclusive = f
   /** 進貨單：單價是含稅價，多顯示稅前價格與營業稅兩欄 */
   taxInclusive?: boolean;
   remainingLabel?: string;
+  /** 出貨單：品項選單與數量欄直接顯示目前庫存，數量超過庫存標紅 */
+  showStock?: boolean;
 }) {
-  const options = items.map(it => ({ value: String(it.id), label: it.itemCode ? `[${it.itemCode}] ${it.itemName}` : it.itemName }));
+  /** 品項目前庫存；服務類（不管庫存）回 null */
+  const stockOf = (it: CatalogItem | undefined): number | null => (!showStock || !it || it.isVirtual ? null : Number(it.currentStock) || 0);
+  const options = items.map(it => {
+    const name = it.itemCode ? `[${it.itemCode}] ${it.itemName}` : it.itemName;
+    const stock = stockOf(it);
+    return { value: String(it.id), label: stock === null ? name : `${name}｜庫存 ${stock.toLocaleString()}` };
+  });
+  /** 同一品項填了好幾行時，數量要加起來跟庫存比 */
+  const wanted = new Map<string, number>();
+  for (const l of lines) if (l.itemId) wanted.set(l.itemId, (wanted.get(l.itemId) || 0) + (Number(l.quantity) || 0));
   const set = (index: number, patch: Partial<ItemLine>) => onChange(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
   const pick = (index: number, value: string) => {
     const found = items.find(it => String(it.id) === value);
@@ -80,6 +91,8 @@ export function DocItemLines({ lines, onChange, items, priceOf, taxInclusive = f
               const amount = line.itemId ? lineAmount(line) : 0;
               const { net, tax } = splitTax(amount);
               const over = line.remaining !== undefined && Number(line.quantity) > line.remaining;
+              const stock = line.itemId ? stockOf(items.find(it => String(it.id) === line.itemId)) : null;
+              const short = stock !== null && (wanted.get(line.itemId) || 0) > stock;
               return (
                 <tr key={i} className="border-t align-top">
                   <td className="px-2 py-3 text-center text-xs text-muted-foreground">{i + 1}</td>
@@ -89,8 +102,9 @@ export function DocItemLines({ lines, onChange, items, priceOf, taxInclusive = f
                   </td>
                   <td className="px-2 py-1.5"><Input aria-label={`第 ${i + 1} 列規格`} className="h-9 w-32" value={line.specification} onChange={e => set(i, { specification: e.target.value })} /></td>
                   <td className="px-2 py-1.5">
-                    <Input type="number" inputMode="decimal" min="0" aria-label={`第 ${i + 1} 列數量`} className={`h-9 w-24 text-right ${over ? "border-red-400" : ""}`} value={line.quantity} onChange={e => set(i, { quantity: e.target.value })} />
+                    <Input type="number" inputMode="decimal" min="0" aria-label={`第 ${i + 1} 列數量`} className={`h-9 w-24 text-right ${over || short ? "border-red-400" : ""}`} value={line.quantity} onChange={e => set(i, { quantity: e.target.value })} />
                     {line.remaining !== undefined && <p className={`mt-0.5 text-right text-[11px] ${over ? "text-red-600" : "text-muted-foreground"}`}>{remainingLabel} {line.remaining}</p>}
+                    {stock !== null && <p className={`mt-0.5 text-right text-[11px] ${short ? "font-medium text-red-600" : "text-muted-foreground"}`} data-testid={`line-stock-${i}`}>庫存 {stock.toLocaleString()}{short ? "（不夠）" : ""}</p>}
                   </td>
                   <td className="px-2 py-1.5"><Input type="number" inputMode="decimal" min="0" aria-label={`第 ${i + 1} 列單價`} className="h-9 w-28 text-right" value={line.rate} onChange={e => set(i, { rate: e.target.value })} /></td>
                   {taxInclusive && <td className="px-2 py-3 text-right tabular-nums">{line.itemId ? money(net) : ""}</td>}

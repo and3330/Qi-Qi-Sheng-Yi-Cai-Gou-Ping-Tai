@@ -54,6 +54,7 @@ export function employeeAccessGuard(req: Request, res: Response, next: NextFunct
     ((path === "/my-requests" || path === "/my-requests/options") && method === "GET") ||
     (path === "/my-requests" && method === "POST") ||
     (/^\/my-requests\/\d+\/cancel$/.test(path) && method === "POST") ||
+    (/^\/my-requests\/\d+$/.test(path) && (method === "PUT" || method === "DELETE")) ||
     // 自己這張申請的收據照片：看、補、刪（路由內限制只能動自己的單、核准前才能改）
     (/^\/my-requests\/\d+\/attachments$/.test(path) && (method === "GET" || method === "POST")) ||
     (/^\/my-requests\/\d+\/attachments\/\d+$/.test(path) && (method === "GET" || method === "DELETE")) ||

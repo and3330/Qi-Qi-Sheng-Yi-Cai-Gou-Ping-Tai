@@ -77,6 +77,8 @@ const OVERRIDES: Record<string, string> = {
   "GET /my-requests": "列出登入者自己送出的請款／付款申請與審批進度（員工自助帳號可用）",
   "POST /my-requests": "員工送出請款／付款申請：直接進「待審」，財務與管理員在審批請求看得到。必填 projectId、lines[{summary, amount}]；payTo=self（代墊）或 other（付給老師／廠商）",
   "POST /my-requests/:id/cancel": "撤回自己還在審批中的申請",
+  "PUT /my-requests/:id": "修改自己還沒送出的草稿；帶 draft=true 繼續存草稿，不帶就送出審批。新增時 POST /my-requests 帶 draft=true 可先存草稿",
+  "DELETE /my-requests/:id": "刪除自己還沒送出的草稿",
   "GET /hr-contracts": "列出人事合約（員工、老師、臨時人員）；可用 employeeId、teacherId、contractType、status 篩選。只限老闆、管理員、人事",
   "POST /hr-contracts": "新增人事合約。contractType：onboarding 新進人員合約／labor_service 勞務合約／labor_fee 勞務報酬單／labor_form 勞務表單／temporary 臨時工作合約；partyType：Employee（帶 employeeId）／Teacher（帶 teacherId）／Person（帶 personName）",
   "DELETE /hr-contracts/:id": "刪除人事合約（只有草稿可刪；生效過的請改成已取消或已到期）",

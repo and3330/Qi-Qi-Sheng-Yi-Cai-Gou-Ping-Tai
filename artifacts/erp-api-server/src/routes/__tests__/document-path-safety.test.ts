@@ -39,7 +39,8 @@ describe("stock-moving document safety invariants", () => {
     const body = routeBody(source, start, end);
     expect(body).toContain("db.transaction(async (tx)");
     expect(body).toMatch(/tx\.select\(\)\.from\((salesOrdersTable|purchaseOrdersTable)\)[\s\S]*?\.for\("update"\)/);
-    expect(body).toContain("await tx.insert(");
+    // 出貨單的建立寫在共用的 createRemainingDeliveryNote（用同一個 tx）
+    expect(body).toMatch(/await tx\.insert\(|createRemainingDeliveryNote\(tx, order/);
   });
 
   it("keeps stock movement and parent-order completion in the same transaction", () => {

@@ -290,7 +290,6 @@ export const navGroups: NavGroup[] = [
           { label: "收付款單模板", path: "/accounting/voucher-templates", icon: <CreditCard size={16} />, roles: FINANCE_ROLES },
           { label: "我的申請", path: "/hr/my-requests", icon: <Send size={16} /> },
           { label: "付款申請", path: "/accounting/payment-requests", icon: <Send size={16} />, roles: FINANCE_ROLES },
-          { label: "員工請款單", path: "/accounting/reimbursement", icon: <HandCoins size={16} /> },
           { label: "AI 草稿待確認", path: "/accounting/ai-drafts", icon: <Sparkles size={16} />, roles: FINANCE_ROLES },
           { label: "銀行對帳", path: "/accounting/bank-reconciliation", icon: <Landmark size={16} />, roles: FINANCE_ROLES },
           { label: "應收帳款總覽", path: "/accounting/receivables", icon: <DollarSign size={16} />, roles: FINANCE_ROLES },

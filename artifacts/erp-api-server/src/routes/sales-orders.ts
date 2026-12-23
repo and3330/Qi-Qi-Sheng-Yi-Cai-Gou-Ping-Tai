@@ -18,6 +18,7 @@ import { assertDeletableDraft } from "../lib/document-rules";
 import { orderOutstanding, orderPaymentSummaries } from "../lib/order-payments";
 import { LEGACY_READONLY_MESSAGE, LEGACY_SOURCE, isLegacySource, LEGACY_SALES_EDITABLE, CONFIRMED_SALES_EDITABLE, LEGACY_EDIT_LIMIT_MESSAGE, keepLegacyFields } from "../lib/legacy";
 import { assertCreditLimit } from "../lib/credit-limit";
+import { autoCreateDeliveryNoteOnConfirm } from "./delivery-notes";
 import { applyOrderTax, enteredLinesOf, isTaxableOrder } from "../lib/sales-order-tax";
 import { machineOnly } from "../lib/api-key-user";
 import { backToDraftBlocker, invoicedOrderBlocks, invoiceLockMessage } from "../lib/sales-order-lock";
@@ -546,6 +547,7 @@ router.patch("/sales-orders/:id", async (req, res): Promise<void> => {
   if (typeof req.body.taxIncluded === "boolean") updateData.taxIncluded = req.body.taxIncluded;
 
   let order: any;
+  let autoDeliveryNote: { id: number; noteNumber: string } | null = null;
   try {
     order = await db.transaction(async (tx) => {
       const [locked] = await tx.select()
@@ -590,13 +592,17 @@ router.patch("/sales-orders/:id", async (req, res): Promise<void> => {
       const [updated] = await tx.update(salesOrdersTable).set(updateData).where(eq(salesOrdersTable.id, params.data.id)).returning();
       // 狀態/金額/日期/部門變動後同步營收分錄（成立→建立、取消/草稿→刪除、金額變動→重建）
       await syncSalesOrderJournalEntry(tx, params.data.id);
+      // 銷貨單成立（草稿 → 已確認／待出貨）：自動建一張草稿出貨單，倉庫照這張去出貨
+      if (req.body.status !== undefined && ["Confirmed", "To Deliver"].includes(updated.status) && !REVENUE_ORDER_STATUSES.includes(locked.status)) {
+        autoDeliveryNote = await autoCreateDeliveryNoteOnConfirm(tx, updated);
+      }
       return updated;
     });
   } catch (err: any) {
     res.status(400).json({ error: friendlyCaughtError(err, "更新銷貨單失敗"), ...(err?.code === "CREDIT_LIMIT" ? { code: "CREDIT_LIMIT" } : {}) }); return;
   }
   if (!order) { res.status(404).json({ error: "找不到銷貨單" }); return; }
-  res.json({ ...order, totalAmount: Number(order.totalAmount), customerName: "Customer" });
+  res.json({ ...order, totalAmount: Number(order.totalAmount), customerName: "Customer", ...(autoDeliveryNote ? { autoDeliveryNote } : {}) });
 });
 
 router.delete("/sales-orders/:id", async (req, res): Promise<void> => {
