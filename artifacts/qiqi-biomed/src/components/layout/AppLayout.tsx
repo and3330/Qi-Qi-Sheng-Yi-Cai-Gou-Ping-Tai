@@ -254,7 +254,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       </Dialog.Root>
 
       <main id="main" className="flex-1 pb-20 lg:pb-0">
-        {fullBleed ? children : <div className="mx-auto w-full max-w-3xl lg:my-6 lg:overflow-hidden lg:rounded-xl lg:border lg:bg-white lg:shadow-sm">{children}</div>}
+        {fullBleed ? children : <div className={`mx-auto w-full ${location.startsWith("/product/") ? "max-w-5xl" : "max-w-3xl"} lg:my-6 lg:overflow-clip lg:rounded-xl lg:border lg:bg-white lg:shadow-sm`}>{children}</div>}
       </main>
 
       <div className="pb-16 lg:pb-0"><CompanyFooter /></div>
