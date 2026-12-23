@@ -37,7 +37,7 @@ export default function PointsPage() {
           </div>
           <p className="text-sm font-medium text-primary-100 mb-1">可用點數</p>
           <p className="text-4xl font-bold">{me?.points?.toLocaleString() || 0}</p>
-          <p className="mt-4 text-xs text-primary-100/80 bg-black/10 px-3 py-1 rounded-full">
+          <p className="mt-4 text-sm text-primary-100/80 bg-black/10 px-3 py-1 rounded-full">
             每消費滿 NT$100，訂單完成後回饋 1 點
           </p>
         </div>
@@ -65,14 +65,14 @@ export default function PointsPage() {
                   <p className="font-medium text-sm text-gray-900 mb-0.5">
                     {typeLabel[tx.type] || tx.type}
                   </p>
-                  <p className="text-[11px] text-gray-400">
+                  <p className="text-sm text-gray-600">
                     {new Date(tx.createdAt).toLocaleString('zh-TW', {
                       year: 'numeric', month: '2-digit', day: '2-digit',
                       hour: '2-digit', minute: '2-digit'
                     })}
                   </p>
                   {(tx.orderId || tx.note) && (
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-sm text-gray-600 mt-1">
                       {tx.orderId ? `訂單 #${tx.orderId}` : ''}
                       {tx.orderId && tx.note ? ' · ' : ''}
                       {tx.note}
@@ -83,7 +83,7 @@ export default function PointsPage() {
                   <p className={`font-bold text-lg ${typeColor[tx.type] || 'text-gray-900'}`}>
                     {tx.delta > 0 ? '+' : ''}{tx.delta}
                   </p>
-                  <p className="text-[10px] text-gray-400">餘額 {tx.balanceAfter}</p>
+                  <p className="text-sm text-gray-600">餘額 {tx.balanceAfter}</p>
                 </div>
               </div>
             ))

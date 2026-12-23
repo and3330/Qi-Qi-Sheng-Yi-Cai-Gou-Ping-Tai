@@ -64,14 +64,14 @@ export default function FavoritesPage() {
                 {product.imageUrl ? (
                   <img loading="lazy" decoding="async" src={product.imageUrl} alt={product.name} className="w-full h-full object-cover mix-blend-multiply" />
                 ) : (
-                  <span className="text-xs font-bold text-gray-300">{product.code}</span>
+                  <span className="text-sm font-bold text-gray-600">{product.code}</span>
                 )}
               </Link>
               
               <div className="flex-1 flex flex-col min-w-0">
                 <Link href={`/product/${product.id}`}>
                   <h3 className="font-bold text-sm text-gray-900 line-clamp-2 leading-tight mb-1">{product.name}</h3>
-                  <div className="text-xs text-gray-500 mb-2">{product.spec || product.category}</div>
+                  <div className="text-sm text-gray-600 mb-2">{product.spec || product.category}</div>
                 </Link>
                 
                 <div className="flex justify-between items-end mt-auto">

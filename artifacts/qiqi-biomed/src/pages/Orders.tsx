@@ -39,17 +39,17 @@ export default function OrdersPage() {
             <Link key={order.id} href={`/orders/${order.id}`} className="block bg-white rounded-2xl p-4 shadow-sm border border-gray-100 hover-elevate transition-all">
               <div className="flex justify-between items-center mb-3 pb-3 border-b border-gray-50">
                 <div className="font-mono text-sm font-bold text-gray-800">#{order.orderNo}</div>
-                <div className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${getStatusColor(order.status)}`}>
+                <div className={`px-2 py-0.5 rounded-md text-sm font-bold border ${getStatusColor(order.status)}`}>
                   {getOrderStatusName(order.status)}
                 </div>
               </div>
               
               <div className="space-y-1 mb-4">
-                <div className="flex justify-between text-xs">
+                <div className="flex justify-between text-sm">
                   <span className="text-gray-500">訂購日期</span>
                   <span className="text-gray-900 font-medium">{new Date(order.createdAt).toLocaleDateString()}</span>
                 </div>
-                <div className="flex justify-between text-xs">
+                <div className="flex justify-between text-sm">
                   <span className="text-gray-500">商品件數</span>
                   <span className="text-gray-900 font-medium">{order.items.reduce((sum, item) => sum + item.quantity, 0)} 件</span>
                 </div>
@@ -59,7 +59,7 @@ export default function OrdersPage() {
                 </div>
               </div>
 
-              <div className="text-primary text-xs font-medium flex items-center justify-center bg-primary/5 py-2 rounded-lg">
+              <div className="text-primary text-sm font-medium flex items-center justify-center bg-primary/5 py-2 rounded-lg">
                 查看詳情 <ArrowRight size={14} className="ml-1" />
               </div>
             </Link>

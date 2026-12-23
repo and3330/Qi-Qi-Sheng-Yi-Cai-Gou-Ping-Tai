@@ -38,28 +38,28 @@ function ShipmentCard({ order }: { order: { status: string; shippingCarrier?: st
       <div className="flex gap-3">
         <PackageCheck className={classNames("shrink-0 mt-0.5", shipped ? "text-primary" : "text-gray-400")} size={18} />
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-bold text-gray-900 mb-1">運送狀態</p>
+          <p className="text-sm font-bold text-gray-900 mb-1">運送狀態</p>
           <p className="text-sm text-gray-600" data-testid="shipment-status-text">{text}</p>
           {order.shippedAt && (
-            <p className="text-xs text-gray-400 mt-0.5">出貨時間：{new Date(order.shippedAt).toLocaleString("zh-TW", { hour12: false })}</p>
+            <p className="text-sm text-gray-600 mt-0.5">出貨時間：{new Date(order.shippedAt).toLocaleString("zh-TW", { hour12: false })}</p>
           )}
           {order.trackingNo ? (
             <div className="mt-3 rounded-xl bg-gray-50 p-3">
-              <p className="text-xs text-gray-500">{order.shippingCarrier || "貨運"}　運送單號</p>
+              <p className="text-sm text-gray-600">{order.shippingCarrier || "貨運"}　運送單號</p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-base font-bold tracking-wide text-gray-900 break-all" data-testid="shipment-tracking-no">{order.trackingNo}</span>
-                <button type="button" onClick={copy} className="inline-flex items-center gap-1 text-xs text-primary font-medium">
+                <button type="button" onClick={copy} className="inline-flex items-center gap-1 text-sm text-primary font-medium">
                   <Copy size={13} />{copied ? "已複製" : "複製"}
                 </button>
                 {trackingUrl && (
-                  <a href={trackingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary font-medium">
+                  <a href={trackingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-primary font-medium">
                     <ExternalLink size={13} />查詢貨件
                   </a>
                 )}
               </div>
             </div>
           ) : shipped ? (
-            <p className="text-xs text-gray-400 mt-1">運送單號尚未提供</p>
+            <p className="text-sm text-gray-600 mt-1">運送單號尚未提供</p>
           ) : null}
         </div>
       </div>
@@ -107,11 +107,11 @@ export default function OrderDetailPage() {
         <section className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
           <div className="flex justify-between items-center mb-6">
             <div>
-              <p className="text-xs text-gray-500 mb-1">訂單編號</p>
+              <p className="text-sm text-gray-600 mb-1">訂單編號</p>
               <p className="font-mono font-bold text-gray-900">{order.orderNo}</p>
             </div>
             <div className="text-right">
-              <p className="text-xs text-gray-500 mb-1">訂購日期</p>
+              <p className="text-sm text-gray-600 mb-1">訂購日期</p>
               <p className="font-medium text-gray-900">{new Date(order.createdAt).toLocaleDateString()}</p>
             </div>
           </div>
@@ -132,7 +132,7 @@ export default function OrderDetailPage() {
                     )}>
                       {idx <= currentIndex && <div className="w-1.5 h-1.5 bg-primary rounded-full" />}
                     </div>
-                    <span className={classNames("text-[10px] font-bold", idx <= currentIndex ? "text-primary" : "text-gray-400")}>
+                    <span className={classNames("text-xs font-bold", idx <= currentIndex ? "text-primary" : "text-gray-400")}>
                       {getOrderStatusName(step)}
                     </span>
                   </div>
@@ -155,7 +155,7 @@ export default function OrderDetailPage() {
           <div className="flex gap-3">
             <Truck className="text-gray-400 shrink-0 mt-0.5" size={18} />
             <div>
-              <p className="text-xs font-bold text-gray-900 mb-1">收件資訊</p>
+              <p className="text-sm font-bold text-gray-900 mb-1">收件資訊</p>
               <p className="text-sm text-gray-600">{order.receiverName} ({order.receiverPhone})</p>
               <p className="text-sm text-gray-600">{order.shippingAddress}</p>
             </div>
@@ -164,7 +164,7 @@ export default function OrderDetailPage() {
           <div className="flex gap-3 pt-4 border-t border-gray-50">
             <CreditCard className="text-gray-400 shrink-0 mt-0.5" size={18} />
             <div>
-              <p className="text-xs font-bold text-gray-900 mb-1">付款方式</p>
+              <p className="text-sm font-bold text-gray-900 mb-1">付款方式</p>
               <p className="text-sm text-gray-600">{getPaymentMethodName(order.paymentMethod)}</p>
             </div>
           </div>
@@ -173,7 +173,7 @@ export default function OrderDetailPage() {
             <div className="flex gap-3 pt-4 border-t border-gray-50">
               <FileText className="text-gray-400 shrink-0 mt-0.5" size={18} />
               <div>
-                <p className="text-xs font-bold text-gray-900 mb-1">訂單備註</p>
+                <p className="text-sm font-bold text-gray-900 mb-1">訂單備註</p>
                 <p className="text-sm text-gray-600">{order.note}</p>
               </div>
             </div>
@@ -189,12 +189,12 @@ export default function OrderDetailPage() {
                 <div className="flex justify-between items-start mb-1">
                   <div className="font-medium text-sm text-gray-900 pr-4 line-clamp-2 leading-tight">
                     {item.productName}
-                    {item.variantName && <span className="inline-block text-[10px] bg-gray-100 text-gray-600 px-1 py-0.5 rounded ml-1 mt-0.5">規格：{item.variantName}</span>}
+                    {item.variantName && <span className="inline-block text-sm bg-gray-100 text-gray-600 px-1 py-0.5 rounded ml-1 mt-0.5">規格：{item.variantName}</span>}
                   </div>
                   <div className="font-bold text-gray-900 shrink-0">{formatPrice(item.unitPrice)}</div>
                 </div>
                 <div className="flex justify-between items-center mt-2">
-                  <span className="text-xs text-gray-500">#{item.productCode}</span>
+                  <span className="text-sm text-gray-600">#{item.productCode}</span>
                   <span className="text-sm text-gray-600">x {item.quantity}</span>
                 </div>
               </div>
@@ -220,7 +220,7 @@ export default function OrderDetailPage() {
             </div>
             {order.pointsEarned ? (
               <div className="text-right mt-1">
-                <span className="text-xs bg-emerald-50 text-emerald-600 px-2 py-1 rounded-md font-medium">
+                <span className="text-sm bg-emerald-50 text-emerald-600 px-2 py-1 rounded-md font-medium">
                   獲得回饋點數 +{order.pointsEarned}
                 </span>
               </div>

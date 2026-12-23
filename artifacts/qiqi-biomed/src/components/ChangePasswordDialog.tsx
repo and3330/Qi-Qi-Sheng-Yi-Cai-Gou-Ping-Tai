@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useChangePassword } from "@workspace/api-client-react";
-import { KeyRound } from "lucide-react";
+import { KeyRound, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,14 +53,14 @@ export function ChangePasswordDialog() {
       <DialogTrigger asChild>
         <button
           type="button"
-          className="flex w-full items-center p-4 text-left transition-colors hover:bg-slate-50"
+          className="flex min-h-[3.75rem] w-full items-center p-4 text-left transition-colors hover:bg-slate-50"
           data-testid="button-open-change-password"
         >
-          <div className="mr-3 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600">
-            <KeyRound size={16} />
+          <div className="mr-3 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+            <KeyRound size={20} />
           </div>
-          <span className="flex-1 font-bold text-gray-800">變更密碼</span>
-          <span className="text-gray-300">›</span>
+          <span className="flex-1 text-base font-bold text-gray-800">變更密碼</span>
+          <ChevronRight size={20} className="shrink-0 text-gray-400" aria-hidden />
         </button>
       </DialogTrigger>
       <DialogContent className="w-[90vw] max-w-[400px] rounded-2xl">

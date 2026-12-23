@@ -8,7 +8,7 @@ export default function CompanyFooter() {
       <div className="text-sm font-bold text-gray-800 mb-1">
         七期生醫科技股份有限公司
       </div>
-      <div className="text-[11px] text-gray-500 mb-4">統一編號 83131399</div>
+      <div className="text-sm text-gray-600 mb-4">統一編號 83131399</div>
 
       <div className="grid gap-2.5 text-[12px] sm:grid-cols-2 lg:grid-cols-3">
         <div className="flex items-start gap-2">
@@ -52,7 +52,7 @@ export default function CompanyFooter() {
         ))}
       </nav>
 
-      <div className="mt-3 text-center text-[11px] text-gray-500">
+      <div className="mt-3 text-center text-sm text-gray-600">
         © {new Date().getFullYear()} 七期生醫科技股份有限公司 All Rights
         Reserved.
       </div>

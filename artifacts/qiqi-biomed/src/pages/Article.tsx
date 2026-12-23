@@ -47,10 +47,10 @@ export default function ArticlePage() {
 
       <div className={`px-5 ${article.imageUrl ? 'pt-6' : 'pt-20'} pb-10`}>
         <div className="flex items-center gap-3 mb-3">
-          <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-sm">
+          <span className="text-sm font-bold text-primary bg-primary/10 px-2 py-1 rounded-sm">
             {article.category}
           </span>
-          <span className="text-xs text-gray-400 font-medium">
+          <span className="text-sm text-gray-600 font-medium">
             {new Date(article.publishedAt).toLocaleDateString()}
           </span>
         </div>

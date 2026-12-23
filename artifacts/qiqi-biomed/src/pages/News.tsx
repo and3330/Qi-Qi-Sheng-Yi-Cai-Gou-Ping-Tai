@@ -81,7 +81,7 @@ export default function NewsPage() {
               平台功能再升級
             </span>
             <h2 className="text-[17px] font-bold text-primary mb-1 leading-tight">訂單追蹤全新上線</h2>
-            <p className="text-[10px] text-gray-600 mb-2 leading-tight">
+            <p className="text-sm text-gray-600 mb-2 leading-tight">
               即時掌握出貨進度，提醒更安心！
             </p>
             
@@ -91,7 +91,7 @@ export default function NewsPage() {
               <span className="flex items-center gap-1"><FileText size={10} className="text-primary"/> 訂單明細追蹤</span>
             </div>
             
-            <div className="bg-primary text-white text-[10px] font-bold px-3 py-1.5 rounded-full shadow-sm hover:bg-primary/90 transition-colors inline-block cursor-pointer active:scale-95 w-fit">
+            <div className="bg-primary text-white text-sm font-bold px-3 py-1.5 rounded-full shadow-sm hover:bg-primary/90 transition-colors inline-block cursor-pointer active:scale-95 w-fit">
               了解更多 →
             </div>
           </div>
@@ -149,7 +149,7 @@ export default function NewsPage() {
                     {/* Content */}
                     <div className="flex-1 min-w-0 flex flex-col justify-center relative">
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="text-[10px] text-gray-400 font-medium font-mono">
+                        <span className="text-sm text-gray-600 font-medium font-mono">
                           {new Date(item.publishedAt).toLocaleDateString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit' })}
                         </span>
                         <span className={classNames("text-[9px] font-bold px-1.5 py-0.5 rounded border", getCategoryStyle(item.category ?? ""))}>
@@ -160,7 +160,7 @@ export default function NewsPage() {
                         {item.title}
                       </h3>
                       <p className={classNames(
-                        "text-[11px] text-gray-500 leading-relaxed pr-6", 
+                        "text-sm text-gray-600 leading-relaxed pr-6", 
                         isExpanded ? "whitespace-pre-wrap mt-2 pb-2" : "line-clamp-2"
                       )}>
                         {item.content || "點擊查看詳情..."}
