@@ -46,7 +46,7 @@ export default function AdminLinktreePage() {
   };
 
   return (
-    <AdminLayout title="Linktree 管理">
+    <AdminLayout title="連結頁管理">
       <div className="space-y-4">
         <form
           className="flex max-w-sm items-center gap-2"

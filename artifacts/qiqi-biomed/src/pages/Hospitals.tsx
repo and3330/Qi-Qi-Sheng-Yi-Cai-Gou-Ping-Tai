@@ -79,7 +79,7 @@ export default function HospitalsPage() {
             <div key={inst.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 hover-elevate">
               <div className="flex justify-between items-start mb-2">
                 <h3 className="font-bold text-base text-gray-900 leading-tight">{inst.name}</h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-sm bg-primary/10 text-primary border border-primary/20 shrink-0">
+                <span className="text-sm font-bold px-2 py-0.5 rounded-sm bg-primary/10 text-primary border border-primary/20 shrink-0">
                   {inst.type === 'hospital' ? '醫院' : inst.type === 'clinic' ? '診所' : '藥局'}
                 </span>
               </div>
@@ -96,7 +96,7 @@ export default function HospitalsPage() {
                 {inst.hours && (
                   <div className="flex items-start gap-2">
                     <Clock size={16} className="text-gray-400 shrink-0 mt-0.5" />
-                    <span className="leading-tight text-xs">{inst.hours}</span>
+                    <span className="leading-tight text-sm">{inst.hours}</span>
                   </div>
                 )}
               </div>
@@ -104,7 +104,7 @@ export default function HospitalsPage() {
               {inst.departments && inst.departments.length > 0 && (
                 <div className="mt-3 pt-3 border-t border-gray-50 flex flex-wrap gap-1.5">
                   {inst.departments.map((dept, i) => (
-                    <span key={i} className="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded">
+                    <span key={i} className="text-sm bg-gray-100 text-gray-600 px-2 py-0.5 rounded">
                       {dept}
                     </span>
                   ))}

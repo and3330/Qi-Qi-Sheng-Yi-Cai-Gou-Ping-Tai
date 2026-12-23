@@ -12,15 +12,15 @@ function errorText(err: unknown, fallback: string) {
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4 py-8">
+    <div className="flex min-h-[80dvh] items-start justify-center bg-gray-50 px-4 py-8 sm:items-center">
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-lg">
-        <div className="relative border-b border-primary/10 bg-primary/5 p-6">
-          <Link href="/sign-in" className="absolute left-4 top-6 text-gray-500 transition-colors hover:text-primary" aria-label="回到登入">
-            <ArrowLeft size={20} />
+        <div className="sf-band relative px-6 py-7 text-white">
+          <Link href="/sign-in" className="absolute left-2 top-2 flex h-11 w-11 items-center justify-center rounded-full text-white/90 hover:bg-white/15" aria-label="回到登入">
+            <ArrowLeft size={22} />
           </Link>
           <div className="text-center">
-            <h1 className="text-xl font-bold text-gray-900">{title}</h1>
-            <p className="mt-1 text-sm text-gray-500">{subtitle}</p>
+            <h1 className="text-2xl font-bold">{title}</h1>
+            <p className="mt-1 text-base text-white/90">{subtitle}</p>
           </div>
         </div>
         <div className="space-y-4 p-6">{children}</div>
@@ -54,11 +54,11 @@ export function ForgotPasswordPage() {
   if (sentMessage) {
     return (
       <Shell title="請查看信箱" subtitle="重設連結 30 分鐘內有效">
-        <div className="flex gap-3 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800" data-testid="text-forgot-sent">
+        <div className="flex gap-3 rounded-xl bg-emerald-50 p-4 text-base text-emerald-800" data-testid="text-forgot-sent">
           <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
           <p>{sentMessage}</p>
         </div>
-        <p className="text-xs text-gray-500">
+        <p className="text-sm text-gray-600">
           帳號沒有設定 Email 的話收不到信，請聯繫客服協助重設密碼。
         </p>
         <Button asChild className="h-12 w-full rounded-xl">
@@ -78,14 +78,14 @@ export function ForgotPasswordPage() {
           </div>
         )}
         <div className="space-y-2">
-          <label htmlFor="forgot-username" className="text-sm font-medium text-gray-700">帳號</label>
+          <label htmlFor="forgot-username" className="text-base font-medium text-gray-800">帳號</label>
           <div className="relative">
             <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
             <Input
               id="forgot-username"
               autoComplete="username"
               placeholder="請輸入帳號"
-              className="h-12 rounded-xl pl-10"
+              className="h-12 rounded-xl pl-10 text-base"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               data-testid="input-forgot-username"
@@ -163,14 +163,14 @@ export function ResetPasswordPage() {
           { id: "reset-confirm", label: "再輸入一次", value: confirm, set: setConfirm },
         ].map((f) => (
           <div key={f.id} className="space-y-2">
-            <label htmlFor={f.id} className="text-sm font-medium text-gray-700">{f.label}</label>
+            <label htmlFor={f.id} className="text-base font-medium text-gray-800">{f.label}</label>
             <div className="relative">
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
               <Input
                 id={f.id}
                 type="password"
                 autoComplete="new-password"
-                className="h-12 rounded-xl pl-10"
+                className="h-12 rounded-xl pl-10 text-base"
                 value={f.value}
                 onChange={(e) => f.set(e.target.value)}
                 data-testid={`input-${f.id}`}

@@ -201,7 +201,7 @@ export default function SupportPage() {
       </div>
 
       {needsHuman && (
-        <div className="bg-amber-50 px-4 py-2 border-b border-amber-100 flex items-center gap-2 text-amber-700 text-xs">
+        <div className="bg-amber-50 px-4 py-2 border-b border-amber-100 flex items-center gap-2 text-amber-700 text-sm">
           <Loader2 size={12} className="animate-spin" />
           已為您轉接真人客服，將盡快回覆
         </div>
@@ -236,7 +236,7 @@ export default function SupportPage() {
               </div>
               <div className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} min-w-0`}>
                 <div className="flex items-baseline gap-2 mb-1 px-1">
-                  <span className="text-[10px] font-medium text-gray-500">
+                  <span className="text-sm font-medium text-gray-600">
                     {isUser ? '您' : isAi ? 'AI 助理' : '客服人員'}
                   </span>
                 </div>
@@ -254,7 +254,7 @@ export default function SupportPage() {
                 {hasSources ? (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {(msg.metadata!.sources as any[]).map((src: any, idx: number) => (
-                      <span key={idx} className="text-[10px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full border">
+                      <span key={idx} className="text-sm bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full border">
                         參考：{src.title || src.name || '相關資料'}
                       </span>
                     ))}
@@ -302,7 +302,7 @@ export default function SupportPage() {
             <Send size={18} />
           </Button>
         </form>
-        <div className="text-center text-[10px] text-gray-400 mt-2 pb-1">
+        <div className="text-center text-sm text-gray-600 mt-2 pb-1">
           本服務不提供醫療診斷，用藥請諮詢醫師
         </div>
       </div>

@@ -364,20 +364,20 @@ export default function MemberLinktreePage() {
           <h1 className="text-lg font-bold">我的連結頁</h1>
         </div>
         <div className="mt-4 flex items-center gap-2 rounded-xl bg-white/10 p-3 backdrop-blur-sm">
-          <p className="min-w-0 flex-1 truncate text-xs" data-testid="text-public-url">
+          <p className="min-w-0 flex-1 truncate text-sm" data-testid="text-public-url">
             {publicUrl}
           </p>
           <Button
             size="sm"
             variant="secondary"
-            className="h-7 rounded-full px-2 text-xs"
+            className="h-10 rounded-full px-3 text-sm"
             onClick={handleCopy}
             data-testid="button-copy-url"
           >
             <Copy size={12} className="mr-1" /> 複製
           </Button>
           <a href={publicUrl} target="_blank" rel="noopener noreferrer">
-            <Button size="sm" variant="secondary" className="h-7 rounded-full px-2 text-xs">
+            <Button size="sm" variant="secondary" className="h-10 rounded-full px-3 text-sm">
               <ExternalLink size={12} />
             </Button>
           </a>
@@ -420,9 +420,9 @@ export default function MemberLinktreePage() {
                       {link.icon ? `${link.icon} ` : ""}
                       {link.title}
                     </p>
-                    <p className="truncate text-xs text-gray-400">{link.url}</p>
+                    <p className="truncate text-sm text-gray-600">{link.url}</p>
                     {link.isBlocked && (
-                      <p className="mt-0.5 text-[10px] font-bold text-destructive">
+                      <p className="mt-0.5 text-sm font-bold text-destructive">
                         此連結已被管理員停用，如有疑問請聯繫客服
                       </p>
                     )}
@@ -548,7 +548,7 @@ export default function MemberLinktreePage() {
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs">背景色</Label>
+                  <Label className="text-sm">背景色</Label>
                   <Input
                     type="color"
                     value={form.backgroundColor || "#f9fafb"}
@@ -557,7 +557,7 @@ export default function MemberLinktreePage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">按鈕色</Label>
+                  <Label className="text-sm">按鈕色</Label>
                   <Input
                     type="color"
                     value={form.buttonColor || "#ffffff"}
@@ -566,7 +566,7 @@ export default function MemberLinktreePage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs">按鈕文字色</Label>
+                  <Label className="text-sm">按鈕文字色</Label>
                   <Input
                     type="color"
                     value={form.buttonTextColor || "#1f2937"}
@@ -578,7 +578,7 @@ export default function MemberLinktreePage() {
               <Button
                 variant="outline"
                 size="sm"
-                className="w-full text-xs"
+                className="w-full text-sm"
                 onClick={() =>
                   setForm({ ...form, backgroundColor: "", buttonColor: "", buttonTextColor: "" })
                 }

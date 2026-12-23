@@ -150,7 +150,7 @@ export default function HomePage() {
               <div className="flex items-center gap-3">
                 <Building2 className="text-primary" size={28} aria-hidden />
                 <div>
-                  <div className="text-xs text-muted-foreground">{me?.tier === "hospital" ? "醫院會員" : "診所/藥局會員"}・{portalSummary.institutionName || "尚未綁定院所"}</div>
+                  <div className="text-sm text-muted-foreground">{me?.tier === "hospital" ? "醫院會員" : "診所/藥局會員"}・{portalSummary.institutionName || "尚未綁定院所"}</div>
                   <div className="flex items-center gap-1 font-bold"><TrendingUp size={14} aria-hidden />本月採購 {formatPrice(portalSummary.monthPurchaseTotal)}</div>
                 </div>
               </div>
@@ -159,7 +159,7 @@ export default function HomePage() {
           )}
           {me?.role && me.role !== "member" && (
             <Link href="/admin" className="flex items-center justify-between rounded-lg bg-[hsl(var(--sf-deep))] p-4 text-white shadow-sm" data-testid="link-admin-entry">
-              <span className="flex items-center gap-3"><LayoutDashboard size={26} aria-hidden /><span><span className="block text-xs text-white/70">內部人員</span><span className="font-bold">進入管理後台</span></span></span>
+              <span className="flex items-center gap-3"><LayoutDashboard size={26} aria-hidden /><span><span className="block text-sm text-white/70">內部人員</span><span className="font-bold">進入管理後台</span></span></span>
               <ChevronRight size={18} />
             </Link>
           )}

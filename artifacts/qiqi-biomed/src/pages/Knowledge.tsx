@@ -76,10 +76,10 @@ export default function KnowledgePage() {
                     {article.imageUrl && <img loading="lazy" decoding="async" src={article.imageUrl} alt={article.title} className="w-full h-full object-cover" />}
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col py-1">
-                    <div className="text-[10px] text-primary font-bold mb-1">{article.category}</div>
+                    <div className="text-sm text-primary font-bold mb-1">{article.category}</div>
                     <h3 className="font-bold text-sm text-gray-900 leading-snug line-clamp-2 mb-1">{article.title}</h3>
-                    <p className="text-xs text-gray-500 line-clamp-1 mb-auto">{article.summary}</p>
-                    <div className="text-[10px] text-gray-400 mt-2">{new Date(article.publishedAt).toLocaleDateString()}</div>
+                    <p className="text-sm text-gray-600 line-clamp-1 mb-auto">{article.summary}</p>
+                    <div className="text-sm text-gray-600 mt-2">{new Date(article.publishedAt).toLocaleDateString()}</div>
                   </div>
                 </div>
               </Link>

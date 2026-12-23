@@ -36,6 +36,8 @@ import {
   Coins,
   BookOpen,
   BookMarked,
+  Landmark,
+  PieChart,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -48,45 +50,50 @@ export type AdminNavItem = {
 
 export type AdminNavGroup = {
   title: string;
+  /** 常用的分組預設展開；使用者自己收合或展開後以他的操作為準 */
+  defaultOpen?: boolean;
   items: AdminNavItem[];
 };
 
+// 分組照「每天做事的順序」排：先看今天要處理的，再來是商品、會員、帳務、行銷，最後才是 AI 與設定。
+// 只調整排列與名稱；每一項的網址和可見角色都沒有改。
 export const adminNavGroups: AdminNavGroup[] = [
   {
-    title: "總覽",
+    title: "每日工作",
+    defaultOpen: true,
     items: [
       { name: "儀表板", path: "/admin", icon: LayoutDashboard },
-      { name: "AI 助理", path: "/admin/ai-assistant", icon: Bot, roles: ["admin", "ops"] },
-      { name: "AI CMO", path: "/admin/ai-cmo", icon: BrainCircuit, roles: ["admin"] },
-      { name: "Bot 連線", path: "/admin/bot", icon: Cable, roles: ["admin", "ops"] },
-      { name: "AI 點數", path: "/admin/ai-credits", icon: Coins, roles: ["admin", "ops"] },
-      { name: "系統說明書", path: "/manual", icon: BookMarked },
+      { name: "訂單管理", path: "/admin/orders", icon: ClipboardList },
+      { name: "客服對話", path: "/admin/support", icon: Headphones },
     ],
   },
   {
-    title: "商品管理",
+    title: "商品",
+    defaultOpen: true,
     items: [{ name: "商品管理", path: "/admin/products", icon: Package, roles: ["admin", "ops"] }],
   },
   {
-    title: "訂單與客服",
+    title: "會員與機構",
+    defaultOpen: true,
     items: [
-      { name: "訂單管理", path: "/admin/orders", icon: ClipboardList },
-      { name: "客服對話", path: "/admin/support", icon: Headphones },
-      { name: "AI 知識庫", path: "/admin/ai-knowledge", icon: BookOpen, roles: ["admin", "ops"] },
+      { name: "使用者管理", path: "/admin/members", icon: Users },
+      { name: "機構主檔", path: "/admin/institutions", icon: Building2, roles: ["admin", "ops"] },
+      { name: "會員錢包", path: "/admin/wallets", icon: Wallet, roles: ["admin"] },
+      { name: "機構錢包", path: "/admin/institution-wallets", icon: Landmark, roles: ["admin"] },
     ],
   },
   {
-    title: "財務與分潤",
+    title: "帳務分潤",
     items: [
       { name: "佣金報表", path: "/admin/commissions", icon: HandCoins, roles: ["admin"] },
-      { name: "利潤分享", path: "/admin/profit-sharing", icon: HandCoins, roles: ["admin"] },
-      { name: "機構錢包", path: "/admin/institution-wallets", icon: Building2, roles: ["admin"] },
-      { name: "會員錢包", path: "/admin/wallets", icon: Wallet, roles: ["admin"] },
+      { name: "利潤分享", path: "/admin/profit-sharing", icon: PieChart, roles: ["admin"] },
     ],
   },
   {
-    title: "社群行銷",
+    title: "行銷",
     items: [
+      { name: "內容管理", path: "/admin/content", icon: FileText, roles: ["admin", "ops"] },
+      { name: "連結頁管理", path: "/admin/linktree", icon: Link2 },
       { name: "社群帳號", path: "/admin/social-accounts", icon: Share2, roles: ["admin", "ops"] },
       { name: "社群貼文", path: "/admin/social-posts", icon: Megaphone, roles: ["admin", "ops"] },
     ],
@@ -101,12 +108,14 @@ export const adminNavGroups: AdminNavGroup[] = [
     ],
   },
   {
-    title: "內容與會員",
+    title: "AI 與設定",
     items: [
-      { name: "內容管理", path: "/admin/content", icon: FileText, roles: ["admin", "ops"] },
-      { name: "使用者管理", path: "/admin/members", icon: Users },
-      { name: "機構主檔", path: "/admin/institutions", icon: Building2, roles: ["admin", "ops"] },
-      { name: "Linktree 管理", path: "/admin/linktree", icon: Link2 },
+      { name: "AI 助理", path: "/admin/ai-assistant", icon: Bot, roles: ["admin", "ops"] },
+      { name: "AI CMO", path: "/admin/ai-cmo", icon: BrainCircuit, roles: ["admin"] },
+      { name: "AI 知識庫", path: "/admin/ai-knowledge", icon: BookOpen, roles: ["admin", "ops"] },
+      { name: "AI 點數", path: "/admin/ai-credits", icon: Coins, roles: ["admin", "ops"] },
+      { name: "Bot 連線", path: "/admin/bot", icon: Cable, roles: ["admin", "ops"] },
+      { name: "系統說明書", path: "/manual", icon: BookMarked },
     ],
   },
 ];
@@ -141,18 +150,19 @@ function NavLinks({
     <nav className="flex flex-col gap-1 px-3">
       {visibleGroups.map((group) => {
         const hasActive = group.items.some((item) => isItemActive(location, item.path));
-        const open = openGroups[group.title] ?? hasActive;
+        const open = openGroups[group.title] ?? (hasActive || !!group.defaultOpen);
         return (
           <div key={group.title} className="mb-1">
             <button
               type="button"
               onClick={() => setOpenGroups((prev) => ({ ...prev, [group.title]: !open }))}
-              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:bg-muted/60 transition-colors"
+              aria-expanded={open}
+              className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-bold text-foreground/80 hover:bg-muted/60 transition-colors"
               data-testid={`button-admin-navgroup-${group.title}`}
             >
               {group.title}
               <ChevronDown
-                size={14}
+                size={16}
                 className={`transition-transform ${open ? "rotate-180" : ""}`}
               />
             </button>
@@ -169,7 +179,7 @@ function NavLinks({
                       className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
                         isActive
                           ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-muted-foreground hover:bg-primary/10 hover:text-foreground"
+                          : "text-foreground/75 hover:bg-primary/10 hover:text-foreground"
                       }`}
                       data-testid={`link-admin-nav-${item.path.replace(/\//g, "-")}`}
                     >

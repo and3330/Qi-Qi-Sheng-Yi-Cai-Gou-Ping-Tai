@@ -5,7 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, User, Lock, AlertCircle } from "lucide-react";
+import { ArrowLeft, User, AlertCircle } from "lucide-react";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export default function SignInPage() {
   const [, setLocation] = useLocation();
@@ -31,102 +32,83 @@ export default function SignInPage() {
       toast({ title: "登入成功" });
       setLocation("/");
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.error || "登入失敗，請檢查帳號密碼");
+      setErrorMsg(err?.data?.error || err?.response?.data?.error || "登入失敗，請檢查帳號和密碼有沒有打錯");
     }
   };
 
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4 pb-20">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-100">
-        {/* Header */}
-        <div className="bg-primary/5 p-6 border-b border-primary/10 relative">
-          <Link href="/" className="absolute left-4 top-6 text-gray-500 hover:text-primary transition-colors">
-            <ArrowLeft size={20} />
+    <div className="flex min-h-[80dvh] items-start justify-center bg-gray-50 px-4 py-8 sm:items-center">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-lg">
+        <div className="sf-band relative px-6 py-7 text-white">
+          <Link href="/" aria-label="回首頁" className="absolute left-2 top-2 flex h-11 w-11 items-center justify-center rounded-full text-white/90 hover:bg-white/15">
+            <ArrowLeft size={22} />
           </Link>
           <div className="flex flex-col items-center">
-            <div className="w-14 h-14 bg-white rounded-full flex items-center justify-center overflow-hidden shadow-sm mb-3">
-              <img src="/images/brand/logo-mark.png" alt="七期生醫" className="w-full h-full object-cover" />
+            <div className="mb-3 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm">
+              <img src="/images/brand/logo-mark.png" alt="" className="h-full w-full object-cover" />
             </div>
-            <h1 className="text-xl font-bold text-gray-900">歡迎回來</h1>
-            <p className="text-sm text-gray-500 mt-1">登入以繼續使用七期生醫採購平台</p>
+            <h1 className="text-2xl font-bold">會員登入</h1>
+            <p className="mt-1 text-base text-white/90">登入後可以下單、查訂單</p>
           </div>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleLogin} className="p-6 space-y-4">
+        <form onSubmit={handleLogin} className="space-y-5 p-6" noValidate>
           {errorMsg && (
-            <div className="bg-destructive/10 text-destructive text-sm p-3 rounded-xl flex items-center gap-2">
-              <AlertCircle size={16} />
+            <div role="alert" className="flex items-start gap-2 rounded-xl bg-destructive/10 p-3 text-base text-destructive" data-testid="text-signin-error">
+              <AlertCircle size={20} className="mt-0.5 shrink-0" />
               {errorMsg}
             </div>
           )}
-          
+
           <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700">帳號</label>
+            <label htmlFor="signin-username" className="text-base font-medium text-gray-800">帳號</label>
             <div className="relative">
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <Input 
-                type="text" 
-                placeholder="請輸入帳號" 
-                className="pl-10 h-12 rounded-xl"
+              <User className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" size={20} aria-hidden />
+              <Input
+                id="signin-username"
+                name="username"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="請輸入帳號"
+                className="h-12 rounded-xl pl-11 text-base"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
+                data-testid="input-signin-username"
               />
             </div>
           </div>
-          
+
           <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700">密碼</label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <Input 
-                type="password" 
-                placeholder="請輸入密碼" 
-                className="pl-10 h-12 rounded-xl"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-              />
-            </div>
+            <label htmlFor="signin-password" className="text-base font-medium text-gray-800">密碼</label>
+            <PasswordInput
+              id="signin-password"
+              name="password"
+              autoComplete="current-password"
+              placeholder="請輸入密碼"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              data-testid="input-signin-password"
+            />
           </div>
-          
-          <Button 
-            type="submit" 
-            className="w-full h-12 rounded-xl text-base font-bold mt-2" 
-            disabled={isPending}
-          >
+
+          <Button type="submit" className="h-14 w-full rounded-xl text-lg font-bold" disabled={isPending} data-testid="button-signin-submit">
             {isPending ? "登入中..." : "登入"}
           </Button>
 
           <div className="text-center">
-            <Link href="/forgot-password" className="text-sm text-gray-500 hover:text-primary hover:underline" data-testid="link-forgot-password">
+            <Link href="/forgot-password" className="inline-flex h-11 items-center px-3 text-base font-medium text-primary underline underline-offset-4" data-testid="link-forgot-password">
               忘記密碼？
             </Link>
           </div>
-
-          <div className="relative mt-8 mb-6">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-gray-200" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-white px-2 text-gray-400">社群登入</span>
-            </div>
-          </div>
-          
-          <div className="flex flex-col gap-3">
-            <Button variant="outline" type="button" disabled className="h-11 rounded-xl text-gray-400 border-gray-200 cursor-not-allowed">
-              使用 LINE 登入
-            </Button>
-            <Button variant="outline" type="button" disabled className="h-11 rounded-xl text-gray-400 border-gray-200 cursor-not-allowed">
-              使用 Google 登入
-            </Button>
-            <p className="text-center text-[10px] text-gray-400">LINE / Google 快速登入即將推出</p>
-          </div>
         </form>
 
-        <div className="bg-gray-50 p-4 text-center border-t border-gray-100">
-          <span className="text-sm text-gray-500">還沒有帳號嗎？ </span>
-          <Link href="/sign-up" className="text-sm font-bold text-primary hover:underline">
-            立即註冊
+        <div className="border-t border-gray-100 bg-gray-50 p-5 text-center">
+          <p className="mb-3 text-base text-gray-700">還沒有帳號嗎？</p>
+          <Link href="/sign-up" className="flex h-12 items-center justify-center rounded-xl border border-primary/50 bg-white text-base font-bold text-primary" data-testid="link-signin-signup">
+            免費註冊
           </Link>
         </div>
       </div>
