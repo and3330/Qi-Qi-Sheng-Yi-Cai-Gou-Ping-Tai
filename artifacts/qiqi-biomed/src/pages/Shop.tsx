@@ -48,6 +48,10 @@ export default function ShopPage() {
     sort,
   });
   const { add } = useStoreAddToCart(!!isSignedIn);
+  // 推薦排序時，有貨的排前面，缺貨的放最後（其餘順序不變）
+  const shown = sort === "recommended" && products
+    ? [...products.filter((p) => p.stock > 0), ...products.filter((p) => p.stock <= 0)]
+    : products;
 
   const onSubmit = (e: FormEvent) => { e.preventDefault(); update({ q: draft.trim() }); };
   const title = category || (search ? `搜尋「${search}」` : "全部商品");
@@ -56,7 +60,7 @@ export default function ShopPage() {
     `whitespace-nowrap rounded-full px-5 min-h-11 text-base font-medium transition-colors ${active ? "bg-primary text-white" : "bg-white text-foreground border hover:border-primary hover:text-primary"}`;
 
   return (
-    <div className="animate-in fade-in duration-300">
+    <div className="animate-in fade-in duration-200">
       <div className="sf-band px-4 pb-6 pt-5 text-white md:px-6">
         <div className="mx-auto max-w-7xl">
           <nav aria-label="麵包屑" className="text-sm text-white/90"><Link href="/" className="hover:underline">首頁</Link> / <Link href="/shop" className="hover:underline">商城</Link>{category && ` / ${category}`}</nav>
@@ -116,7 +120,7 @@ export default function ShopPage() {
               <button type="button" onClick={() => refetch()} className="mt-3 rounded-full bg-primary px-5 py-2 text-sm font-bold text-white">重新載入</button>
             </div>
           ) : isLoading ? (
-            <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
               {Array.from({ length: 8 }).map((_, i) => <ProductCardSkeleton key={i} />)}
             </div>
           ) : products?.length === 0 ? (
@@ -127,8 +131,8 @@ export default function ShopPage() {
               <button type="button" onClick={() => setLocation("/shop")} className="mt-5 rounded-full bg-primary px-5 py-2 text-sm font-bold text-white">清除篩選</button>
             </div>
           ) : (
-            <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
-              {products?.map((p) => <ProductCard key={p.id} product={p} me={me} onAdd={add} />)}
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+              {shown?.map((p) => <ProductCard key={p.id} product={p} me={me} onAdd={add} />)}
             </div>
           )}
         </div>
